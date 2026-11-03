@@ -27,6 +27,33 @@ def db():
         conn.close()
 
 
+def parse_photo_list(raw) -> list[str]:
+    """將資料庫中的 photo_name 欄位（可能為空、單一檔名字串或 JSON 陣列字串）解析為 list[str]。"""
+    if not raw:
+        return []
+    if isinstance(raw, list):
+        return [str(x).strip() for x in raw if str(x).strip()]
+    text = str(raw).strip()
+    if not text:
+        return []
+    if text.startswith("["):
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, list):
+                return [str(x).strip() for x in parsed if str(x).strip()]
+        except json.JSONDecodeError:
+            pass
+    return [text]
+
+
+def dump_photo_list(photos: list[str]) -> str:
+    """將照片檔名清單序列化為 JSON 字串儲存（空清單存空字串）。"""
+    cleaned = [str(x).strip() for x in (photos or []) if str(x).strip()]
+    if not cleaned:
+        return ""
+    return json.dumps(cleaned, ensure_ascii=False)
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS vehicles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,6 +78,21 @@ CREATE TABLE IF NOT EXISTS records (
 );
 
 CREATE INDEX IF NOT EXISTS idx_records_vehicle ON records (vehicle_id, odometer);
+
+CREATE TABLE IF NOT EXISTS parts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    vehicle_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    part_number TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '',
+    spec TEXT NOT NULL DEFAULT '',
+    reference_price REAL NOT NULL DEFAULT 0,
+    photo_name TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_parts_vehicle ON parts (vehicle_id, category);
 """
 
 VEHICLES_TABLE = """
@@ -86,10 +128,10 @@ def init_db() -> None:
 
 
 def _migrate(conn) -> None:
-    """升級 2026-11-02 單檔版的舊資料庫：
-    1. vehicles 補 has_gear_oil / category_list / default_spec 欄位，
-       並以舊版語意回填預設（光陽 G7 = 無齒輪油，其他機車 = 有齒輪油）。
+    """升級舊版資料庫：
+    1. vehicles 補 has_gear_oil / category_list / default_spec 欄位。
     2. records.cost 由 INTEGER 重建為 REAL。
+    3. records.photo_name 由單一檔名無痛轉為 JSON 陣列格式（支援單次保養多張照片）。
     """
     vcols = {r[1] for r in conn.execute("PRAGMA table_info(vehicles)")}
     if "has_gear_oil" not in vcols:
@@ -102,7 +144,6 @@ def _migrate(conn) -> None:
     for row in conn.execute("SELECT id, name, type, has_gear_oil, category_list FROM vehicles"):
         if row["category_list"]:
             continue
-        # 舊版 DB 沒有 has_gear_oil 資訊，用舊版硬編碼語意：只有「光陽 G7」不用齒輪油
         if row["type"] == "汽車":
             key = "car"
             gear = False
@@ -130,8 +171,21 @@ def _migrate(conn) -> None:
         )
         conn.execute("DROP TABLE records_legacy")
 
+    # 將舊版單一字串格式的 photo_name 轉為 JSON 陣列字串
+    for row in conn.execute("SELECT id, photo_name FROM records WHERE photo_name IS NOT NULL AND photo_name != ''"):
+        raw = str(row["photo_name"]).strip()
+        if not raw.startswith("["):
+            conn.execute(
+                "UPDATE records SET photo_name=? WHERE id=?",
+                (dump_photo_list([raw]), row["id"]),
+            )
+
 
 def _seed_default_vehicles(conn) -> None:
+    # 僅在 vehicles 表完全為空時建立預設車輛，避免使用者刪除預設車後又重生
+    count = conn.execute("SELECT COUNT(*) FROM vehicles").fetchone()[0]
+    if count > 0:
+        return
     for name, v_type, has_gear_oil in DEFAULT_VEHICLES:
         key = preset_key(v_type, has_gear_oil)
         conn.execute(

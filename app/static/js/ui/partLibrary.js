@@ -1,0 +1,359 @@
+/**
+ * 車輛常用原廠零件庫元件（支援零件照片牆、料號複製、帶入保養表單、新增/編輯/刪除零件與多張零件照）
+ */
+
+import { api } from "../api.js";
+import { state, getActiveVehicle } from "../state.js";
+import { escapeHtml, showToast } from "./toast.js";
+import { openLightbox } from "./lightbox.js";
+import { applyPartToRecordForm } from "./recordForm.js";
+
+let stagedPartFiles = [];
+let keptExistingPartPhotos = [];
+let onPartsChangedCallback = null;
+let onSwitchToRecordsTabCallback = null;
+
+export function initPartLibrary({ onPartsChanged, onSwitchToRecordsTab }) {
+  onPartsChangedCallback = onPartsChanged;
+  onSwitchToRecordsTabCallback = onSwitchToRecordsTab;
+
+  document.getElementById("btn-open-add-part")?.addEventListener("click", () => openPartModal(null));
+  document.getElementById("btn-open-add-part-inline")?.addEventListener("click", () => openPartModal(null));
+  document.getElementById("btn-empty-add-part")?.addEventListener("click", () => openPartModal(null));
+
+  document.getElementById("part-filter-category")?.addEventListener("change", () => renderPartLibrary());
+  document.getElementById("part-search-input")?.addEventListener("input", () => renderPartLibrary());
+
+  const photoInput = document.getElementById("p-photos");
+  photoInput?.addEventListener("change", (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length) {
+      stagedPartFiles.push(...files);
+      renderStagedPartPhotos();
+    }
+    photoInput.value = "";
+  });
+
+  document.getElementById("part-form")?.addEventListener("submit", handlePartFormSubmit);
+
+  document.querySelectorAll('[data-close-modal="part-modal"]').forEach((btn) => {
+    btn.addEventListener("click", closePartModal);
+  });
+}
+
+export function syncPartFilterOptions() {
+  const catFilter = document.getElementById("part-filter-category");
+  if (!catFilter) return;
+
+  const vehicle = getActiveVehicle();
+  const cats = new Set(vehicle?.category_list || []);
+  state.parts.forEach((p) => {
+    if (p.category) cats.add(p.category);
+  });
+
+  const currentVal = catFilter.value;
+  catFilter.innerHTML =
+    `<option value="">全部保養類別</option>` +
+    Array.from(cats)
+      .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+      .join("");
+
+  if (Array.from(cats).includes(currentVal)) {
+    catFilter.value = currentVal;
+  } else {
+    catFilter.value = "";
+  }
+}
+
+export function renderPartLibrary() {
+  const grid = document.getElementById("parts-grid");
+  const emptyState = document.getElementById("parts-empty-state");
+  if (!grid) return;
+
+  const catVal = document.getElementById("part-filter-category")?.value || "";
+  const kw = (document.getElementById("part-search-input")?.value || "").trim().toLowerCase();
+
+  const filtered = state.parts.filter((p) => {
+    if (catVal && p.category !== catVal) return false;
+    if (kw) {
+      const hay = `${p.name} ${p.part_number} ${p.category} ${p.spec} ${p.notes}`.toLowerCase();
+      if (!hay.includes(kw)) return false;
+    }
+    return true;
+  });
+
+  if (state.parts.length === 0) {
+    emptyState?.classList.remove("hidden");
+    grid.innerHTML = "";
+    return;
+  }
+
+  emptyState?.classList.add("hidden");
+  grid.innerHTML = "";
+
+  if (filtered.length === 0) {
+    grid.innerHTML = `
+      <div style="grid-column: 1 / -1; text-align:center; padding: 28px; color: #64748b;">
+        找不到符合條件的原廠零件
+      </div>
+    `;
+    return;
+  }
+
+  filtered.forEach((part) => {
+    const card = document.createElement("article");
+    card.className = "part-card";
+
+    const photos = part.photo_urls || [];
+    const mediaHtml =
+      photos.length > 0
+        ? `
+          <img src="${photos[0]}" alt="${escapeHtml(part.name)}" title="點擊放大檢視零件與料號圖片" />
+          <span class="part-photo-count">📷 ${photos.length} 張圖片</span>
+        `
+        : `
+          <div class="part-card-no-photo">
+            <span style="font-size: 2rem;">🔩</span>
+            <span>尚未上傳零件圖片</span>
+          </div>
+        `;
+
+    const partNoHtml = part.part_number
+      ? `
+        <div class="part-number-box">
+          <span>料號：<strong>${escapeHtml(part.part_number)}</strong></span>
+          <button type="button" class="btn btn-sm btn-ghost btn-copy-pn" title="複製原廠料號">📋 複製</button>
+        </div>
+      `
+      : "";
+
+    card.innerHTML = `
+      <div class="part-card-media">
+        ${mediaHtml}
+      </div>
+      <div class="part-card-body">
+        <div class="part-card-top">
+          <div>
+            <h4 class="part-card-title">${escapeHtml(part.name)}</h4>
+            ${part.category ? `<span class="badge badge-category" style="margin-top:4px;">${escapeHtml(part.category)}</span>` : ""}
+          </div>
+          <span class="part-price-tag">${part.reference_price > 0 ? `$ ${Number(part.reference_price).toLocaleString()}` : "未定價"}</span>
+        </div>
+        ${partNoHtml}
+        ${part.spec ? `<p class="part-meta-text">📏 規格：${escapeHtml(part.spec)}</p>` : ""}
+        ${part.notes ? `<p class="part-notes-text">💡 ${escapeHtml(part.notes)}</p>` : ""}
+      </div>
+      <div class="part-card-footer">
+        <button type="button" class="btn btn-sm btn-primary btn-use-part" title="將此零件規格與單價帶入左側保養紀錄表單">
+          ➕ 帶入保養表單
+        </button>
+        <div class="row-actions">
+          <button type="button" class="btn btn-sm btn-outline btn-edit-part">✏️ 編輯</button>
+          <button type="button" class="btn btn-sm btn-danger-outline btn-del-part">🗑</button>
+        </div>
+      </div>
+    `;
+
+    // 點擊零件圖片開啟燈箱
+    if (photos.length > 0) {
+      const mediaEl = card.querySelector(".part-card-media");
+      mediaEl.addEventListener("click", () => {
+        const vehicle = getActiveVehicle();
+        const title = `${vehicle ? vehicle.name : ""}｜${part.name}${part.part_number ? ` (${part.part_number})` : ""}`;
+        openLightbox(photos, 0, title);
+      });
+    }
+
+    // 複製原廠料號
+    const copyBtn = card.querySelector(".btn-copy-pn");
+    copyBtn?.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(part.part_number);
+        showToast(`📋 已複製料號：${part.part_number}`, "success");
+      } catch (_) {
+        showToast(`料號：${part.part_number}`, "success");
+      }
+    });
+
+    // 帶入保養表單
+    card.querySelector(".btn-use-part").addEventListener("click", () => {
+      applyPartToRecordForm(part);
+      if (onSwitchToRecordsTabCallback) {
+        onSwitchToRecordsTabCallback();
+      }
+    });
+
+    // 編輯零件
+    card.querySelector(".btn-edit-part").addEventListener("click", () => {
+      openPartModal(part);
+    });
+
+    // 刪除零件
+    card.querySelector(".btn-del-part").addEventListener("click", async () => {
+      const ok = window.confirm(`確定要刪除常用零件「${part.name}」嗎？\n（關聯的零件照片也會一併移除）`);
+      if (!ok) return;
+      try {
+        const res = await api.deletePart(part.id);
+        showToast(res.message || "已刪除零件", "success");
+        if (onPartsChangedCallback) {
+          await onPartsChangedCallback();
+        }
+      } catch (err) {
+        showToast(err.message || "刪除失敗", "error");
+      }
+    });
+
+    grid.appendChild(card);
+  });
+}
+
+export function openPartModal(part = null) {
+  const vehicle = getActiveVehicle();
+  if (!vehicle) return;
+
+  state.editingPart = part;
+  stagedPartFiles = [];
+  keptExistingPartPhotos = part ? [...(part.photo_names || [])] : [];
+
+  document.getElementById("part-modal-title").textContent = part
+    ? `✏️ 編輯原廠零件（${vehicle.name}）`
+    : `🔩 新增常用原廠零件（${vehicle.name}）`;
+
+  // 填入對應保養類別下拉選單
+  const catSelect = document.getElementById("p-category");
+  const cats = [...(vehicle.category_list || [])];
+  if (part && part.category && !cats.includes(part.category)) {
+    cats.push(part.category);
+  }
+  catSelect.innerHTML =
+    `<option value="">— 未分類 —</option>` +
+    cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+
+  document.getElementById("p-name").value = part ? part.name : "";
+  document.getElementById("p-number").value = part ? part.part_number || "" : "";
+  catSelect.value = part ? part.category || "" : cats[0] || "";
+  document.getElementById("p-price").value = part ? part.reference_price ?? 0 : 0;
+  document.getElementById("p-spec").value = part ? part.spec || "" : "";
+  document.getElementById("p-notes").value = part ? part.notes || "" : "";
+
+  renderExistingPartPhotos();
+  renderStagedPartPhotos();
+
+  document.getElementById("part-modal").classList.remove("hidden");
+}
+
+export function closePartModal() {
+  document.getElementById("part-modal")?.classList.add("hidden");
+  state.editingPart = null;
+  stagedPartFiles = [];
+  keptExistingPartPhotos = [];
+}
+
+function renderExistingPartPhotos() {
+  const group = document.getElementById("existing-part-photos-group");
+  const container = document.getElementById("existing-part-photos-list");
+  if (!group || !container) return;
+
+  if (!state.editingPart || !keptExistingPartPhotos.length) {
+    group.classList.add("hidden");
+    container.innerHTML = "";
+    return;
+  }
+
+  group.classList.remove("hidden");
+  container.innerHTML = "";
+  const urls = keptExistingPartPhotos.map((name) => `/media/${name}`);
+
+  keptExistingPartPhotos.forEach((photoName, idx) => {
+    const url = `/media/${photoName}`;
+    const item = document.createElement("div");
+    item.className = "photo-preview-item";
+    item.innerHTML = `
+      <img src="${url}" alt="${escapeHtml(photoName)}" />
+      <button type="button" class="photo-preview-remove" title="移除此張零件照">✕</button>
+      <span class="photo-preview-tag">已存 #${idx + 1}</span>
+    `;
+    item.querySelector("img").addEventListener("click", () => {
+      openLightbox(urls, idx, state.editingPart.name);
+    });
+    item.querySelector(".photo-preview-remove").addEventListener("click", () => {
+      keptExistingPartPhotos.splice(idx, 1);
+      renderExistingPartPhotos();
+    });
+    container.appendChild(item);
+  });
+}
+
+function renderStagedPartPhotos() {
+  const container = document.getElementById("staged-part-photos-list");
+  if (!container) return;
+  container.innerHTML = "";
+
+  stagedPartFiles.forEach((file, idx) => {
+    const url = URL.createObjectURL(file);
+    const item = document.createElement("div");
+    item.className = "photo-preview-item";
+    item.innerHTML = `
+      <img src="${url}" alt="${escapeHtml(file.name)}" />
+      <button type="button" class="photo-preview-remove" title="取消上傳此張圖片">✕</button>
+      <span class="photo-preview-tag">新上傳</span>
+    `;
+    item.querySelector("img").addEventListener("click", () => {
+      openLightbox([url], 0, file.name);
+    });
+    item.querySelector(".photo-preview-remove").addEventListener("click", () => {
+      URL.revokeObjectURL(url);
+      stagedPartFiles.splice(idx, 1);
+      renderStagedPartPhotos();
+    });
+    container.appendChild(item);
+  });
+}
+
+async function handlePartFormSubmit(e) {
+  e.preventDefault();
+  const vehicle = getActiveVehicle();
+  if (!vehicle) return;
+
+  const name = document.getElementById("p-name").value.trim();
+  if (!name) {
+    showToast("請輸入零件名稱", "error");
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append("vehicle_id", String(vehicle.id));
+  formData.append("name", name);
+  formData.append("part_number", document.getElementById("p-number").value.trim());
+  formData.append("category", document.getElementById("p-category").value);
+  formData.append("reference_price", String(document.getElementById("p-price").value || 0));
+  formData.append("spec", document.getElementById("p-spec").value.trim());
+  formData.append("notes", document.getElementById("p-notes").value.trim());
+
+  stagedPartFiles.forEach((file) => {
+    formData.append("photos", file);
+  });
+
+  const saveBtn = document.getElementById("btn-save-part");
+  saveBtn.disabled = true;
+
+  try {
+    let res;
+    if (state.editingPart) {
+      formData.append("keep_photos", JSON.stringify(keptExistingPartPhotos));
+      res = await api.updatePart(state.editingPart.id, formData);
+    } else {
+      res = await api.createPart(vehicle.id, formData);
+    }
+    showToast(res.message || "零件已儲存", "success");
+    closePartModal();
+    if (onPartsChangedCallback) {
+      await onPartsChangedCallback();
+    }
+  } catch (err) {
+    showToast(err.message || "儲存失敗", "error");
+  } finally {
+    saveBtn.disabled = false;
+  }
+}
+

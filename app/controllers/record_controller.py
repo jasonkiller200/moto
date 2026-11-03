@@ -1,22 +1,25 @@
-"""保養紀錄業務邏輯：新增／編輯／刪除，以及照片檔案存取。"""
+"""保養紀錄業務邏輯：新增／編輯／刪除，以及單次保養多張照片檔案存取與清理。"""
 import os
 import re
 
 from config import MEDIA_DIR
-from ..models import RecordModel
+from ..models import RecordModel, Record
 
 
-def _safe_filename(name: str) -> str:
+def safe_filename(name: str) -> str:
     """去掉路徑分隔符與特殊字元，避免檔名注入與奇怪字元。"""
-    base = os.path.basename(name.replace("\\", "/"))
-    return re.sub(r"[^\w.\-]", "_", base) or "photo"
+    base = os.path.basename((name or "").replace("\\", "/"))
+    return re.sub(r"[^\w.\-]", "_", base) or "photo.jpg"
 
 
-def _unique_photo_name(vehicle_id: int, odometer: int, date_str: str, original_name: str) -> str:
-    """照片檔名：v{車ID}_{里程}_{日期}_{原檔名}；同秒重名時自動加 _2、_3 防覆蓋。"""
-    stamp = date_str.replace("-", "")
-    base = f"v{vehicle_id}_{odometer}_{stamp}_{_safe_filename(original_name)}"
+def unique_media_name(prefix: str, original_name: str) -> str:
+    """產生不重複的媒體檔名：{prefix}_{原檔名}；重名時自動加 _2、_3 防覆蓋。"""
+    os.makedirs(MEDIA_DIR, exist_ok=True)
+    base = f"{prefix}_{safe_filename(original_name)}"
     root, ext = os.path.splitext(base)
+    if not ext:
+        ext = ".jpg"
+        base = f"{root}{ext}"
     candidate, n = base, 2
     while os.path.exists(os.path.join(MEDIA_DIR, candidate)):
         candidate = f"{root}_{n}{ext}"
@@ -24,53 +27,120 @@ def _unique_photo_name(vehicle_id: int, odometer: int, date_str: str, original_n
     return candidate
 
 
-def _remove_photo(photo_name: str) -> None:
-    try:
-        os.remove(os.path.join(MEDIA_DIR, os.path.basename(photo_name)))
-    except OSError:
-        pass
+def save_uploaded_file(file_obj, prefix: str) -> str | None:
+    """將上傳檔案物件（支援 Flask FileStorage 或具備 getvalue/read 之物件）寫入 MEDIA_DIR，回傳檔名。"""
+    if file_obj is None:
+        return None
+    orig_name = getattr(file_obj, "filename", None) or getattr(file_obj, "name", None) or ""
+    if not orig_name:
+        return None
+    target_name = unique_media_name(prefix, orig_name)
+    target_path = os.path.join(MEDIA_DIR, target_name)
+    if hasattr(file_obj, "save") and callable(file_obj.save):
+        file_obj.save(target_path)
+    elif hasattr(file_obj, "getvalue") and callable(file_obj.getvalue):
+        with open(target_path, "wb") as f:
+            f.write(file_obj.getvalue())
+    elif hasattr(file_obj, "read") and callable(file_obj.read):
+        with open(target_path, "wb") as f:
+            f.write(file_obj.read())
+    else:
+        return None
+    return target_name
+
+
+def remove_media_files(filenames: list[str] | str) -> None:
+    """安全刪除 MEDIA_DIR 下的指定檔案清單。"""
+    if isinstance(filenames, str):
+        filenames = [filenames] if filenames else []
+    for name in filenames:
+        if not name:
+            continue
+        try:
+            os.remove(os.path.join(MEDIA_DIR, os.path.basename(name)))
+        except OSError:
+            pass
+
+
+def _normalize_upload_list(photos) -> list:
+    if photos is None:
+        return []
+    if isinstance(photos, (list, tuple)):
+        return [p for p in photos if p is not None and (getattr(p, "filename", None) or getattr(p, "name", None))]
+    if getattr(photos, "filename", None) or getattr(photos, "name", None):
+        return [photos]
+    return []
 
 
 class RecordController:
     @staticmethod
-    def save(vehicle_id: int, data: dict, photo, edit_id=None) -> int:
-        """新增或編輯一筆紀錄。
+    def save(
+        vehicle_id: int,
+        data: dict,
+        photos=None,
+        edit_id: int | None = None,
+        keep_photos: list[str] | None = None,
+    ) -> Record:
+        """新增或編輯一筆保養紀錄（支援多張照片上傳、保留/刪除舊照片並追加新照片）。"""
+        date_val = data.get("date") or ""
+        date_str = date_val.isoformat() if hasattr(date_val, "isoformat") else str(date_val).strip()
+        if not date_str:
+            raise ValueError("保養日期不能為空")
 
-        data: date(date 或 str) / odometer / category / oil_spec / cost / notes
-        photo: 上傳的檔案（可選）。編輯時若上傳新照片會取代舊照片（並刪除舊檔），
-               未上傳則保留舊照片。回傳紀錄 id。
-        """
-        date_val = data["date"]
-        date_str = date_val.isoformat() if hasattr(date_val, "isoformat") else str(date_val)
+        odometer = int(data.get("odometer") or 0)
+        if odometer < 0:
+            raise ValueError("里程數不能為負數")
 
-        photo_name = ""
-        if photo is not None:
-            photo_name = _unique_photo_name(vehicle_id, int(data["odometer"]), date_str, photo.name)
-            with open(os.path.join(MEDIA_DIR, photo_name), "wb") as f:
-                f.write(photo.getvalue())
+        stamp = date_str.replace("-", "")
+        prefix = f"v{vehicle_id}_{odometer}_{stamp}"
+
+        old = RecordModel.get(edit_id) if edit_id is not None else None
+        old_photos = list(old.photo_names) if old else []
+
+        # 決定保留哪些舊照片
+        if edit_id is not None:
+            if keep_photos is not None:
+                kept_set = set(keep_photos)
+                retained_photos = [p for p in old_photos if p in kept_set]
+            else:
+                retained_photos = list(old_photos)
+        else:
+            retained_photos = []
+
+        # 寫入新上傳的照片（可多張）
+        upload_list = _normalize_upload_list(photos)
+        new_photo_names: list[str] = []
+        for file_obj in upload_list:
+            saved = save_uploaded_file(file_obj, prefix)
+            if saved:
+                new_photo_names.append(saved)
+
+        final_photos = retained_photos + new_photo_names
 
         fields = {
-            "vehicle_id": vehicle_id,
+            "vehicle_id": int(vehicle_id),
             "date": date_str,
-            "odometer": int(data["odometer"]),
-            "category": data.get("category", ""),
-            "oil_spec": data.get("oil_spec", ""),
-            "cost": float(data.get("cost", 0)),
-            "photo_name": photo_name,
-            "notes": data.get("notes", ""),
+            "odometer": odometer,
+            "category": str(data.get("category") or "").strip(),
+            "oil_spec": str(data.get("oil_spec") or "").strip(),
+            "cost": float(data.get("cost") or 0),
+            "photo_names": final_photos,
+            "notes": str(data.get("notes") or "").strip(),
         }
 
-        if edit_id is not None:
-            old = RecordModel.get(edit_id)
+        if edit_id is not None and old is not None:
             RecordModel.update(edit_id, fields)
-            if old and old.photo_name and photo is not None and old.photo_name != photo_name:
-                _remove_photo(old.photo_name)  # 照片被取代，清掉舊檔
-            return edit_id
-        return RecordModel.create(fields)
+            # 清理被使用者移除的舊照片實體檔
+            removed = [p for p in old_photos if p not in set(final_photos)]
+            remove_media_files(removed)
+            return RecordModel.get(edit_id)
+
+        new_id = RecordModel.create(fields)
+        return RecordModel.get(new_id)
 
     @staticmethod
     def delete(record_id: int) -> None:
-        photo_name = RecordModel.photo_name(record_id)
+        photos = RecordModel.photo_names(record_id)
         RecordModel.delete(record_id)
-        if photo_name:
-            _remove_photo(photo_name)
+        if photos:
+            remove_media_files(photos)

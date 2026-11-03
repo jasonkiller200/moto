@@ -1,7 +1,5 @@
-"""Views 層：Streamlit UI（只負責呈現，業務邏輯放 controllers）。"""
-import streamlit as st
+"""Views 層：Flask Blueprint 路由註冊（頁面與 RESTful API）。"""
+from .page_routes import page_bp
+from .api_routes import api_bp
 
-
-def flash(kind: str, msg: str) -> None:
-    """存一次性的提示訊息，下次 rerun 時在主區頂端顯示。"""
-    st.session_state["_flash"] = (kind, msg)
+__all__ = ["page_bp", "api_bp"]

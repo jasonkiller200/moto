@@ -1,83 +1,97 @@
-# 頂級黑手智慧車庫管理系統（家庭多車保養紀錄）
+# 頂級黑手智慧車庫管理系統（家庭多車保養紀錄 ＆ 常用原廠零件庫）
 
-這是一個給家庭使用的「多車保養紀錄」小型 Web app：在桌機上以區域網路（LAN）跑 Streamlit server，家中成員用手機瀏覽器連進 `http://192.168.50.171:8599` 就能即時新增、查詢與管理每一輛車的保養紀錄（油品、里程、花費、發票／施工照片）。
+這是一個給家庭使用的「多車保養紀錄與原廠零件管理」Web App，採用 **Flask MVC + 原生 HTML5 / CSS3 / 模組化 ES6 JavaScript** 架構。在桌機上以區域網路（LAN）啟動 Flask Server（預設 port `8599`），家中成員用手機或電腦瀏覽器連進 `http://192.168.50.171:8599` 就能即時新增、查詢與管理每一輛車的保養履歷、多張發票／施工憑證照片與常用原廠零件庫。
 
-適合「一個家、好幾輛車」的情境——不用各自裝 app、不用雲端帳號，資料全部落在家裡這台電腦的 SQLite 資料庫與本機資料夾，離線也能用。
+完全零外部 CDN 依賴，所有樣式與圖示皆內建於本機，資料全部落在家裡這台電腦的 SQLite 資料庫與本機資料夾，離線區網也能流暢使用。
+
+---
 
 ## 功能列表
 
-- **新增保養紀錄**：側邊欄輸入日期、里程、保養項目、油品／零件規格、花費與備註
-- **編輯保養紀錄**：在履歷頁點「✏️ 編輯此紀錄」，表單自動回填，修改後儲存
-- **刪除保養紀錄**：勾選確認後刪除，連同該筆照片檔案一起清掉
-- **照片憑證上傳**：拍發票或施工相片上傳（jpg / png / jpeg），檔案存到 `maintenance_media/`，檔名自動加上車輛 ID、里程與日期並去重，避免覆蓋
-- **車輛管理**（主畫面「🚗 車輛管理」展開區）：
-  - 新增車輛（名稱、車種：機車／汽車，機車可勾選是否使用齒輪油）
-  - 修改保養項目清單（每行一項）、預設油品規格、齒輪油設定
-  - 刪除車輛（連同該車所有紀錄與照片檔案一併刪除）
-- **每車累計統計**：每個車輛的履歷 tab 顯示「累計保養次數」與「累計保養花費」
-- **里程預設帶上一筆**：新增紀錄時，里程欄位自動帶入該車最近一次的保養里程
-- 其他：每車獨立分頁的履歷查詢（依里程新→舊排序）、儲存後的提示訊息（flash）、
-  舊版資料庫自動遷移（補欄位、cost 轉 REAL）、首次啟動自動建立預設車輛（光陽 G7、我的汽車、女友的機車）
+- **新增／編輯／刪除保養紀錄**：
+  - 輸入日期、當前里程數（預設自動帶入該車最近一次保養里程）、保養項目、油品／零件規格、花費金額與備註。
+  - **從常用原廠零件庫一鍵帶入**：表單內可直接點選該車已建檔的常用原廠零件，自動帶入「零件名稱＋原廠料號＋規格」並累加參考單價。
+- **單次保養多張照片上傳與管理**：
+  - 支援單次或分批選取多張照片（發票、換油里程照、舊品照），上傳前可預覽縮圖或單張取消。
+  - 編輯保養紀錄時，可個別移除既有照片或繼續追加新照片，被移除或刪除紀錄的照片會自動從 `maintenance_media/` 清理。
+  - 內建**全螢幕多圖檢視燈箱（Lightbox Gallery）**，支援左右切換、鍵盤方向鍵操作與原圖檢視。
+- **該車輛常用原廠零件庫（含零件圖片）**：
+  - 每輛車擁有獨立的「🔩 常用原廠零件庫」分頁，可紀錄：零件名稱、原廠料號（支援一鍵複製）、對應保養類別、規格補充、參考單價、備註與**多張零件照片**（如外盒料號貼紙、零件正反面）。
+  - 支援依保養類別篩選、關鍵字搜尋，以及「➕ 帶入保養表單」快速連動。
+- **車輛管理（🚗 車輛管理彈窗）**：
+  - 新增車輛（機車／汽車，機車可勾選是否使用齒輪油，自動套用預設保養項目）。
+  - 修改設定（車輛名稱、每行一項保養項目清單、預設油品規格、齒輪油設定）。
+  - 刪除車輛（連同該車所有保養紀錄、零件庫與對應照片檔案一併清除）。
+- **每車統計 KPI 與篩選搜尋**：
+  - 即時顯示每輛車的「累計保養次數」、「累計保養花費」、「最近保養里程」與「常用原廠零件數」。
+  - 支援依保養項目分類篩選與關鍵字即時搜尋（自動計算篩選後花費小計）。
+
+---
 
 ## 執行方式
 
-需求：Windows 桌機、Python 3.11+（開發環境為 Python 3.11.15、Streamlit 1.66.1）。
+需求：Windows / macOS / Linux、Python 3.11+、Flask 3.0+。
 
 ```powershell
 cd D:\ai_develop\moto
 
-# 1. 建立虛擬環境（若尚未建立）
-python -m venv .venv
+# 1. 安裝依賴（使用 uv 或 pip）
+uv pip install -r requirements.txt
+# 或 .venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# 2. 安裝依賴
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-
-# 3. 啟動（綁定所有網路介面，讓手機連得進來）
-.venv\Scripts\streamlit.exe run run.py --server.address 0.0.0.0 --server.port 8599
+# 2. 啟動伺服器（預設綁定 0.0.0.0:8599）
+.venv\Scripts\python.exe run.py
 ```
 
-- 桌機開 `http://localhost:8599`
-- 手機（同一個 Wi-Fi／LAN）開 `http://192.168.50.171:8599`
-- 若只想本機自用，省略 `--server.address` / `--server.port` 即可（預設 8501）
+- 桌機瀏覽器開：`http://localhost:8599`
+- 手機（同一個 Wi-Fi／LAN）開：`http://192.168.50.171:8599`
 
-> 啟動時 `run.py` 會先呼叫 `init_db()`（建表＋舊 schema 遷移＋首次 seed，冪等），再進 Streamlit 主程式。
+---
 
-## 資料存放
+## 資料存放與備份
 
 | 位置 | 內容 |
 |------|------|
-| `garage_maintenance.db` | SQLite 資料庫，含 `vehicles`（車輛主檔、保養項目清單、預設油品）與 `records`（保養紀錄）兩張表 |
-| `maintenance_media/` | 上傳的發票／施工照片，檔名格式 `v{車ID}_{里程}_{日期}_{原檔名}` |
+| `garage_maintenance.db` | SQLite 資料庫，含 `vehicles`（車輛主檔）、`records`（保養紀錄，支援多張照片 JSON 清單）與 `parts`（車輛常用原廠零件庫）三張表 |
+| `maintenance_media/` | 上傳的保養憑證與原廠零件照片（檔名自動消毒與防撞名去重） |
 
-兩者都固定放在專案根目錄（由 `config.py` 的 `BASE_DIR` 決定，不依賴執行時的工作目錄）。備份只要複製這兩個東西即可。
+備份時只需複製 `garage_maintenance.db` 與 `maintenance_media/` 即可。啟動時 `init_db()` 會自動將舊版單張照片字串無痛遷移為多張照片 JSON 格式。
 
-> 注意：不要手動刪除或搬動 `garage_maintenance.db` 與 `maintenance_media/` 內的檔案，否則履歷裡的照片會失效。
+---
 
-## 架構說明（MVC）
+## 架構說明（Flask MVC + 模組化原生前端）
 
-```
-run.py                 入口：init_db() → app.views.main_view.run()
-config.py              路徑（DB / media）、車種與保養項目預設、首次啟動預設車輛
+```text
+run.py                       入口：建立 Flask App 並啟動 0.0.0.0:8599
+config.py                    路徑（DB / media）、車種與保養項目預設、首次啟動預設車輛
 app/
-├── models/            Model 層：資料與 CRUD，不碰 UI
-│   ├── database.py    SQLite context manager（短命連線、自動 commit/rollback）、
-│   │                  schema 建立、舊版 schema 遷移、預設車輛 seed
-│   ├── vehicle.py     Vehicle dataclass + VehicleModel（all/get/create/update_settings/
-│   │                  photo_names/delete）
-│   └── record.py      Record dataclass + RecordModel（get/for_vehicle/latest_odometer/
-│                      create/update/photo_name/delete）
-├── controllers/       Controller 層：業務邏輯，呼叫 models、不碰 Streamlit
-│   ├── record_controller.py  紀錄存檔（新增/編輯）、刪除、照片檔案寫入與清理、
-│   │                         檔名消毒與去重、照片取代時刪舊檔
-│   └── vehicle_controller.py 車輛新增（重名檢查）、保養設定更新、
-│                             刪除車輛（含其紀錄與照片）
-└── views/             View 層：Streamlit UI，只負責呈現，業務邏輯一律走 controllers
-    ├── __init__.py          flash()（一次性提示訊息，存 session_state）
-    ├── main_view.py         組裝整頁：標題、flash、車輛 tabs（履歷）
-    ├── record_form_view.py  側邊欄新增／編輯表單（里程預設帶上一筆、編輯回填、
-    │                        切換車輛重設、存後重設）
-    ├── record_list_view.py  每輛車的履歷 tab：累計統計、明細表、照片檢視、編輯／刪除
-    └── vehicle_mgmt_view.py 主畫面「車輛管理」展開區：新增／改設定／刪除車輛
+├── __init__.py              Flask Application Factory (create_app)
+├── models/                  Model 層：SQLite 短命連線管理、Schema 遷移與資料 CRUD
+│   ├── database.py          SQLite context manager、vehicles / records / parts 建表與自動遷移
+│   ├── vehicle.py           Vehicle dataclass + VehicleModel
+│   ├── record.py            Record dataclass (photo_names 多圖清單) + RecordModel
+│   └── part.py              Part dataclass (常用原廠零件庫) + PartModel
+├── controllers/             Controller 層：業務邏輯、表單驗證、多檔照片寫入與磁碟清理
+│   ├── record_controller.py 保養紀錄新增/編輯/刪除、多張照片保存與舊檔清理
+│   ├── part_controller.py   原廠零件新增/編輯/刪除、零件圖片保存與清理
+│   └── vehicle_controller.py 車輛新增/設定修改/刪除（含該車紀錄、零件與所有圖片清理）
+├── views/                   View 層（Flask Blueprints）：頁面路由與 RESTful JSON API
+│   ├── page_routes.py       首頁渲染 (/)、媒體檔案路由 (/media/<filename>)、內建 SVG Favicon
+│   └── api_routes.py        /api/bootstrap、/api/vehicles、/api/records、/api/parts 等端點
+├── templates/
+│   └── index.html           主頁面 HTML5 結構（含保養表單、履歷表、零件庫卡片、燈箱與管理彈窗）
+└── static/
+    ├── css/
+    │   └── style.css        響應式 RWD 樣式表（桌機雙欄 + 手機自適應）
+    └── js/                  模組化 ES6 JavaScript
+        ├── main.js          主程式入口與分頁協調器
+        ├── api.js           Fetch REST API 封裝
+        ├── state.js         前端狀態管理 Store
+        └── ui/
+            ├── recordForm.js   保養紀錄表單（多圖預覽/刪減、從零件庫快速帶入）
+            ├── recordList.js   保養履歷明細表与篩選搜尋
+            ├── partLibrary.js  常用原廠零件庫卡片牆與新增/編輯彈窗
+            ├── vehicleModal.js 車輛管理彈窗（新增/改設定/刪除）
+            ├── lightbox.js     全螢幕多圖輪播燈箱
+            └── toast.js        Toast 訊息通知與工具函式
 ```
-
-分層重點：**views** 只處理 widget 與版面；**controllers** 處理「存檔／刪檔／檔名去重／錯誤訊息」等業務規則；**models** 只做 SQL 與資料轉換。資料流單向：View → Controller → Model → SQLite，回傳值或 flash 訊息再由 View 呈現。

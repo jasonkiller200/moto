@@ -1,5 +1,6 @@
-"""Controllers 層：業務邏輯（呼叫 models，不碰 UI）。"""
+"""Controllers 層：業務邏輯（不依賴前端框架，統一供 Flask Views 呼叫）。"""
 from .record_controller import RecordController
 from .vehicle_controller import VehicleController
+from .part_controller import PartController
 
-__all__ = ["RecordController", "VehicleController"]
+__all__ = ["RecordController", "VehicleController", "PartController"]

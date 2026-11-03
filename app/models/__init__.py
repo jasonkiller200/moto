@@ -1,6 +1,18 @@
-"""Models 層：資料庫與實體。"""
-from .database import db, init_db
+"""Models 層：資料結構與 SQLite CRUD（不含任何 UI 邏輯）。"""
+from .database import db, init_db, parse_photo_list, dump_photo_list
 from .vehicle import Vehicle, VehicleModel
 from .record import Record, RecordModel
+from .part import Part, PartModel
 
-__all__ = ["db", "init_db", "Vehicle", "VehicleModel", "Record", "RecordModel"]
+__all__ = [
+    "db",
+    "init_db",
+    "parse_photo_list",
+    "dump_photo_list",
+    "Vehicle",
+    "VehicleModel",
+    "Record",
+    "RecordModel",
+    "Part",
+    "PartModel",
+]

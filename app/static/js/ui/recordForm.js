@@ -1,0 +1,345 @@
+/**
+ * 保養紀錄表單元件（支援新增/編輯、單次多張照片預覽與刪減、從原廠零件庫快速帶入）
+ */
+
+import { api } from "../api.js";
+import { state, getActiveVehicle, getVehicleById } from "../state.js";
+import { escapeHtml, showToast, todayIsoString } from "./toast.js";
+import { openLightbox } from "./lightbox.js";
+
+// 暫存待上傳的新照片 File 陣列（支援多次選檔累加與單張移除）
+let stagedFiles = [];
+// 編輯模式下保留的既有照片檔名陣列
+let keptExistingPhotos = [];
+
+let onRecordSavedCallback = null;
+let onSwitchVehicleCallback = null;
+let onGotoPartsTabCallback = null;
+
+export function initRecordForm({ onRecordSaved, onSwitchVehicle, onGotoPartsTab }) {
+  onRecordSavedCallback = onRecordSaved;
+  onSwitchVehicleCallback = onSwitchVehicle;
+  onGotoPartsTabCallback = onGotoPartsTab;
+
+  const vehicleSelect = document.getElementById("f-vehicle");
+  const photoInput = document.getElementById("f-photos");
+  const form = document.getElementById("record-form");
+  const cancelBtn = document.getElementById("btn-cancel-edit-record");
+  const gotoPartsBtn = document.getElementById("btn-goto-parts-tab");
+
+  vehicleSelect?.addEventListener("change", (e) => {
+    const newVid = Number(e.target.value);
+    if (state.editingRecord && state.editingRecord.vehicle_id !== newVid) {
+      cancelEditRecord(false);
+    }
+    if (onSwitchVehicleCallback) {
+      onSwitchVehicleCallback(newVid);
+    }
+  });
+
+  photoInput?.addEventListener("change", (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length) {
+      stagedFiles.push(...files);
+      renderStagedPhotos();
+    }
+    photoInput.value = "";
+  });
+
+  cancelBtn?.addEventListener("click", () => {
+    cancelEditRecord(true);
+  });
+
+  gotoPartsBtn?.addEventListener("click", () => {
+    if (onGotoPartsTabCallback) onGotoPartsTabCallback();
+  });
+
+  form?.addEventListener("submit", handleFormSubmit);
+}
+
+function renderStagedPhotos() {
+  const container = document.getElementById("staged-record-photos-list");
+  if (!container) return;
+  container.innerHTML = "";
+
+  stagedFiles.forEach((file, idx) => {
+    const url = URL.createObjectURL(file);
+    const item = document.createElement("div");
+    item.className = "photo-preview-item";
+    item.innerHTML = `
+      <img src="${url}" alt="${escapeHtml(file.name)}" title="點擊放大預覽" />
+      <button type="button" class="photo-preview-remove" title="移除此張待上傳照片">✕</button>
+      <span class="photo-preview-tag">新上傳</span>
+    `;
+    item.querySelector("img").addEventListener("click", () => {
+      openLightbox([url], 0, `待上傳預覽：${file.name}`);
+    });
+    item.querySelector(".photo-preview-remove").addEventListener("click", () => {
+      URL.revokeObjectURL(url);
+      stagedFiles.splice(idx, 1);
+      renderStagedPhotos();
+    });
+    container.appendChild(item);
+  });
+}
+
+function renderExistingPhotos() {
+  const group = document.getElementById("existing-record-photos-group");
+  const container = document.getElementById("existing-record-photos-list");
+  if (!group || !container) return;
+
+  if (!state.editingRecord || !keptExistingPhotos.length) {
+    group.classList.add("hidden");
+    container.innerHTML = "";
+    return;
+  }
+
+  group.classList.remove("hidden");
+  container.innerHTML = "";
+  const urls = keptExistingPhotos.map((name) => `/media/${name}`);
+
+  keptExistingPhotos.forEach((photoName, idx) => {
+    const url = `/media/${photoName}`;
+    const item = document.createElement("div");
+    item.className = "photo-preview-item";
+    item.innerHTML = `
+      <img src="${url}" alt="${escapeHtml(photoName)}" title="點擊放大檢視" />
+      <button type="button" class="photo-preview-remove" title="從紀錄移除此張照片">✕</button>
+      <span class="photo-preview-tag">已存 #${idx + 1}</span>
+    `;
+    item.querySelector("img").addEventListener("click", () => {
+      openLightbox(urls, idx, `${state.editingRecord.label} 的照片`);
+    });
+    item.querySelector(".photo-preview-remove").addEventListener("click", () => {
+      keptExistingPhotos.splice(idx, 1);
+      renderExistingPhotos();
+    });
+    container.appendChild(item);
+  });
+}
+
+export function renderQuickPartsChips() {
+  const box = document.getElementById("quick-parts-box");
+  const chipsContainer = document.getElementById("quick-parts-chips");
+  if (!box || !chipsContainer) return;
+
+  if (!state.parts || state.parts.length === 0) {
+    box.classList.add("hidden");
+    chipsContainer.innerHTML = "";
+    return;
+  }
+
+  box.classList.remove("hidden");
+  chipsContainer.innerHTML = "";
+
+  state.parts.forEach((part) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "part-chip";
+    const numText = part.part_number ? ` (${part.part_number})` : "";
+    const priceText = part.reference_price > 0 ? ` $${part.reference_price}` : "";
+    btn.textContent = `+ ${part.name}${numText}${priceText}`;
+    btn.title = "點擊將此原廠零件帶入下方規格與金額";
+    btn.addEventListener("click", () => {
+      applyPartToRecordForm(part);
+    });
+    chipsContainer.appendChild(btn);
+  });
+}
+
+export function applyPartToRecordForm(part) {
+  const categorySelect = document.getElementById("f-category");
+  const specInput = document.getElementById("f-spec");
+  const costInput = document.getElementById("f-cost");
+
+  if (part.category && categorySelect) {
+    const exists = Array.from(categorySelect.options).some((o) => o.value === part.category);
+    if (exists) {
+      categorySelect.value = part.category;
+    }
+  }
+
+  const token = [part.name, part.part_number ? `[料號:${part.part_number}]` : "", part.spec || ""]
+    .filter(Boolean)
+    .join(" ");
+
+  if (specInput) {
+    const current = specInput.value.trim();
+    const vehicle = getActiveVehicle();
+    if (!current || (vehicle && current === vehicle.default_spec)) {
+      specInput.value = token;
+    } else if (!current.includes(part.name)) {
+      specInput.value = `${current} + ${token}`;
+    }
+  }
+
+  if (costInput && part.reference_price > 0) {
+    const currentCost = parseFloat(costInput.value) || 0;
+    costInput.value = (currentCost + Number(part.reference_price)).toFixed(1).replace(/\.0$/, "");
+  }
+
+  showToast(`🔩 已帶入零件【${part.name}】至保養表單`, "success");
+  document.getElementById("record-form-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+export function syncRecordFormForActiveVehicle(resetValues = true) {
+  const vehicle = getActiveVehicle();
+  if (!vehicle) return;
+
+  const vehicleSelect = document.getElementById("f-vehicle");
+  const badge = document.getElementById("record-form-vehicle-badge");
+  const caption = document.getElementById("f-vehicle-caption");
+  const categorySelect = document.getElementById("f-category");
+
+  // 渲染車輛下拉選單
+  if (vehicleSelect) {
+    vehicleSelect.innerHTML = state.vehicles
+      .map((v) => `<option value="${v.id}" ${v.id === vehicle.id ? "selected" : ""}>${escapeHtml(v.name)}</option>`)
+      .join("");
+  }
+
+  if (badge) {
+    badge.textContent = vehicle.name;
+  }
+
+  if (caption) {
+    const gearText =
+      vehicle.type === "機車" ? (vehicle.has_gear_oil ? "（有齒輪油）" : "（無齒輪油）") : "";
+    caption.textContent = `目前車種類型：${vehicle.type}${gearText}`;
+  }
+
+  // 渲染保養項目清單
+  const cats = [...(vehicle.category_list || [])];
+  if (state.editingRecord && state.editingRecord.category && !cats.includes(state.editingRecord.category)) {
+    cats.push(state.editingRecord.category);
+  }
+  if (categorySelect) {
+    categorySelect.innerHTML = cats
+      .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+      .join("");
+  }
+
+  renderQuickPartsChips();
+
+  if (state.editingRecord && state.editingRecord.vehicle_id === vehicle.id) {
+    populateFormWithRecord(state.editingRecord);
+  } else if (resetValues) {
+    resetFormToVehicleDefaults(vehicle);
+  }
+}
+
+function resetFormToVehicleDefaults(vehicle) {
+  state.editingRecord = null;
+  stagedFiles = [];
+  keptExistingPhotos = [];
+
+  document.getElementById("record-form-title").textContent = "➕ 新增保養紀錄";
+  document.getElementById("edit-record-banner").classList.add("hidden");
+  document.getElementById("btn-save-record").textContent = "💾 儲存本次保養紀錄";
+
+  document.getElementById("f-date").value = todayIsoString();
+  document.getElementById("f-odometer").value = state.stats.latest_odometer || 0;
+  const categorySelect = document.getElementById("f-category");
+  if (categorySelect && vehicle.category_list?.length) {
+    categorySelect.value = vehicle.category_list[0];
+  }
+  document.getElementById("f-spec").value = vehicle.default_spec || "";
+  document.getElementById("f-cost").value = 0;
+  document.getElementById("f-notes").value = "";
+
+  renderExistingPhotos();
+  renderStagedPhotos();
+}
+
+function populateFormWithRecord(rec) {
+  document.getElementById("record-form-title").textContent = "✏️ 編輯保養紀錄";
+  document.getElementById("edit-record-banner").classList.remove("hidden");
+  document.getElementById("edit-record-label").textContent = `#${rec.id}｜${rec.label}`;
+  document.getElementById("btn-save-record").textContent = "💾 儲存編輯修改";
+
+  document.getElementById("f-date").value = rec.date;
+  document.getElementById("f-odometer").value = rec.odometer;
+  document.getElementById("f-category").value = rec.category;
+  document.getElementById("f-spec").value = rec.oil_spec || "";
+  document.getElementById("f-cost").value = rec.cost ?? 0;
+  document.getElementById("f-notes").value = rec.notes || "";
+
+  renderExistingPhotos();
+  renderStagedPhotos();
+}
+
+export function startEditRecord(record) {
+  state.editingRecord = record;
+  stagedFiles = [];
+  keptExistingPhotos = [...(record.photo_names || [])];
+
+  syncRecordFormForActiveVehicle(false);
+  document.getElementById("record-form-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+export function cancelEditRecord(rerenderList = true) {
+  state.editingRecord = null;
+  const vehicle = getActiveVehicle();
+  if (vehicle) {
+    resetFormToVehicleDefaults(vehicle);
+  }
+  if (rerenderList && onRecordSavedCallback) {
+    onRecordSavedCallback(false);
+  }
+}
+
+async function handleFormSubmit(e) {
+  e.preventDefault();
+  const vehicleId = Number(document.getElementById("f-vehicle").value);
+  const dateVal = document.getElementById("f-date").value;
+  const odometerVal = document.getElementById("f-odometer").value;
+  const categoryVal = document.getElementById("f-category").value;
+  const specVal = document.getElementById("f-spec").value;
+  const costVal = document.getElementById("f-cost").value;
+  const notesVal = document.getElementById("f-notes").value;
+
+  if (!dateVal) {
+    showToast("請選擇保養日期", "error");
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append("vehicle_id", String(vehicleId));
+  formData.append("date", dateVal);
+  formData.append("odometer", String(odometerVal || 0));
+  formData.append("category", categoryVal || "");
+  formData.append("oil_spec", specVal || "");
+  formData.append("cost", String(costVal || 0));
+  formData.append("notes", notesVal || "");
+
+  stagedFiles.forEach((file) => {
+    formData.append("photos", file);
+  });
+
+  const submitBtn = document.getElementById("btn-save-record");
+  submitBtn.disabled = true;
+
+  try {
+    let res;
+    if (state.editingRecord) {
+      formData.append("keep_photos", JSON.stringify(keptExistingPhotos));
+      res = await api.updateRecord(state.editingRecord.id, formData);
+    } else {
+      res = await api.createRecord(vehicleId, formData);
+    }
+
+    showToast(res.message || "儲存成功！", "success");
+    state.editingRecord = null;
+    stagedFiles = [];
+    keptExistingPhotos = [];
+
+    if (onRecordSavedCallback) {
+      await onRecordSavedCallback(true);
+    }
+  } catch (err) {
+    showToast(err.message || "儲存失敗", "error");
+  } finally {
+    submitBtn.disabled = false;
+  }
+}
+

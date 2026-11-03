@@ -2,7 +2,7 @@
 import json
 from dataclasses import dataclass, field
 
-from .database import db
+from .database import db, parse_photo_list
 
 
 @dataclass
@@ -13,6 +13,16 @@ class Vehicle:
     has_gear_oil: bool
     category_list: list = field(default_factory=list)
     default_spec: str = ""
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "type": self.type,
+            "has_gear_oil": self.has_gear_oil,
+            "category_list": list(self.category_list),
+            "default_spec": self.default_spec,
+        }
 
 
 def _row_to_vehicle(row) -> Vehicle:
@@ -34,13 +44,13 @@ def _row_to_vehicle(row) -> Vehicle:
 
 class VehicleModel:
     @staticmethod
-    def all() -> list:
+    def all() -> list[Vehicle]:
         with db() as conn:
             rows = conn.execute("SELECT * FROM vehicles ORDER BY id").fetchall()
         return [_row_to_vehicle(r) for r in rows]
 
     @staticmethod
-    def get(vehicle_id: int):
+    def get(vehicle_id: int) -> Vehicle | None:
         with db() as conn:
             row = conn.execute("SELECT * FROM vehicles WHERE id=?", (vehicle_id,)).fetchone()
         return _row_to_vehicle(row) if row else None
@@ -58,22 +68,41 @@ class VehicleModel:
             return cur.lastrowid
 
     @staticmethod
-    def update_settings(vehicle_id: int, has_gear_oil: bool, category_list: list, default_spec: str) -> None:
+    def update_settings(
+        vehicle_id: int,
+        has_gear_oil: bool,
+        category_list: list,
+        default_spec: str,
+        name: str | None = None,
+    ) -> None:
         with db() as conn:
-            conn.execute(
-                "UPDATE vehicles SET has_gear_oil=?, category_list=?, default_spec=? WHERE id=?",
-                (int(has_gear_oil), json.dumps(category_list, ensure_ascii=False), default_spec, vehicle_id),
-            )
+            if name is not None and name.strip():
+                conn.execute(
+                    "UPDATE vehicles SET name=?, has_gear_oil=?, category_list=?, default_spec=? WHERE id=?",
+                    (name.strip(), int(has_gear_oil), json.dumps(category_list, ensure_ascii=False), default_spec, vehicle_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE vehicles SET has_gear_oil=?, category_list=?, default_spec=? WHERE id=?",
+                    (int(has_gear_oil), json.dumps(category_list, ensure_ascii=False), default_spec, vehicle_id),
+                )
 
     @staticmethod
-    def photo_names(vehicle_id: int) -> list:
-        """該車所有紀錄的照片檔名（刪除車輛時一併清檔用）。"""
+    def photo_names(vehicle_id: int) -> list[str]:
+        """該車所有保養紀錄與零件庫的照片檔名（刪除車輛時一併清檔用）。"""
+        photos: list[str] = []
         with db() as conn:
-            rows = conn.execute("SELECT photo_name FROM records WHERE vehicle_id=?", (vehicle_id,)).fetchall()
-        return [r["photo_name"] for r in rows if r["photo_name"]]
+            rec_rows = conn.execute("SELECT photo_name FROM records WHERE vehicle_id=?", (vehicle_id,)).fetchall()
+            part_rows = conn.execute("SELECT photo_name FROM parts WHERE vehicle_id=?", (vehicle_id,)).fetchall()
+        for r in rec_rows:
+            photos.extend(parse_photo_list(r["photo_name"]))
+        for p in part_rows:
+            photos.extend(parse_photo_list(p["photo_name"]))
+        return photos
 
     @staticmethod
     def delete(vehicle_id: int) -> None:
         with db() as conn:
             conn.execute("DELETE FROM records WHERE vehicle_id=?", (vehicle_id,))
+            conn.execute("DELETE FROM parts WHERE vehicle_id=?", (vehicle_id,))
             conn.execute("DELETE FROM vehicles WHERE id=?", (vehicle_id,))

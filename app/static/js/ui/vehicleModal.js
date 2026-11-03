@@ -1,0 +1,161 @@
+/**
+ * 🚗 車輛管理 Modal 元件（新增車輛、修改設定、刪除車輛）
+ */
+
+import { api } from "../api.js";
+import { state, getVehicleById } from "../state.js";
+import { escapeHtml, showToast } from "./toast.js";
+
+let onVehiclesChangedCallback = null;
+
+export function initVehicleModal({ onVehiclesChanged }) {
+  onVehiclesChangedCallback = onVehiclesChanged;
+
+  document.getElementById("btn-open-vehicle-modal")?.addEventListener("click", openVehicleModal);
+  document.querySelectorAll('[data-close-modal="vehicle-modal"]').forEach((btn) => {
+    btn.addEventListener("click", closeVehicleModal);
+  });
+
+  // 新增車輛：車種切換時控制齒輪油勾選框
+  const addTypeSelect = document.getElementById("vm-add-type");
+  const addGearCheckbox = document.getElementById("vm-add-gear");
+  addTypeSelect?.addEventListener("change", () => {
+    const isScooter = addTypeSelect.value === "機車";
+    addGearCheckbox.disabled = !isScooter;
+    if (!isScooter) addGearCheckbox.checked = false;
+    else addGearCheckbox.checked = true;
+  });
+
+  // 修改設定：切換選擇的車輛時即時同步表單欄位
+  const editSelect = document.getElementById("vm-edit-select");
+  editSelect?.addEventListener("change", () => {
+    populateEditVehicleFields(Number(editSelect.value));
+  });
+
+  // 新增車輛送出
+  document.getElementById("form-add-vehicle")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = document.getElementById("vm-add-name").value.trim();
+    const type = document.getElementById("vm-add-type").value;
+    const hasGearOil = document.getElementById("vm-add-gear").checked && type === "機車";
+
+    if (!name) {
+      showToast("請輸入車輛名稱", "error");
+      return;
+    }
+
+    try {
+      const res = await api.createVehicle({
+        name,
+        type,
+        has_gear_oil: hasGearOil,
+      });
+      showToast(res.message || "已新增車輛", "success");
+      document.getElementById("vm-add-name").value = "";
+      if (onVehiclesChangedCallback) {
+        await onVehiclesChangedCallback(res.vehicle?.id);
+      }
+      syncVehicleModalOptions();
+    } catch (err) {
+      showToast(err.message || "新增失敗", "error");
+    }
+  });
+
+  // 修改車輛設定送出
+  document.getElementById("form-edit-vehicle")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const vid = Number(document.getElementById("vm-edit-select").value);
+    const name = document.getElementById("vm-edit-name").value.trim();
+    const catsRaw = document.getElementById("vm-edit-cats").value;
+    const spec = document.getElementById("vm-edit-spec").value.trim();
+    const hasGearOil = document.getElementById("vm-edit-gear").checked;
+
+    const categoryList = catsRaw
+      .split(/\r?\n/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+
+    try {
+      const res = await api.updateVehicle(vid, {
+        name,
+        has_gear_oil: hasGearOil,
+        category_list: categoryList,
+        default_spec: spec,
+      });
+      showToast(res.message || "已更新設定", "success");
+      if (onVehiclesChangedCallback) {
+        await onVehiclesChangedCallback(vid);
+      }
+      syncVehicleModalOptions();
+    } catch (err) {
+      showToast(err.message || "儲存設定失敗", "error");
+    }
+  });
+
+  // 刪除車輛送出
+  document.getElementById("form-delete-vehicle")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const vid = Number(document.getElementById("vm-del-select").value);
+    const confirmed = document.getElementById("vm-del-confirm").checked;
+    if (!confirmed) {
+      showToast("請先勾選「我確認刪除這輛車及其所有資料」", "error");
+      return;
+    }
+
+    const v = getVehicleById(vid);
+    try {
+      const res = await api.deleteVehicle(vid);
+      showToast(res.message || `已刪除車輛 ${v ? v.name : ""}`, "success");
+      document.getElementById("vm-del-confirm").checked = false;
+      if (onVehiclesChangedCallback) {
+        await onVehiclesChangedCallback(null);
+      }
+      syncVehicleModalOptions();
+    } catch (err) {
+      showToast(err.message || "刪除失敗", "error");
+    }
+  });
+}
+
+export function syncVehicleModalOptions() {
+  const editSelect = document.getElementById("vm-edit-select");
+  const delSelect = document.getElementById("vm-del-select");
+  if (!editSelect || !delSelect) return;
+
+  const optionsHtml = state.vehicles
+    .map((v) => `<option value="${v.id}">${escapeHtml(v.name)} (${escapeHtml(v.type)})</option>`)
+    .join("");
+
+  editSelect.innerHTML = optionsHtml;
+  delSelect.innerHTML = optionsHtml;
+
+  const targetId = state.activeVehicleId || state.vehicles[0]?.id;
+  if (targetId) {
+    editSelect.value = String(targetId);
+    delSelect.value = String(targetId);
+    populateEditVehicleFields(targetId);
+  }
+}
+
+function populateEditVehicleFields(vehicleId) {
+  const v = getVehicleById(vehicleId);
+  if (!v) return;
+
+  document.getElementById("vm-edit-name").value = v.name;
+  document.getElementById("vm-edit-cats").value = (v.category_list || []).join("\n");
+  document.getElementById("vm-edit-spec").value = v.default_spec || "";
+
+  const gearCheckbox = document.getElementById("vm-edit-gear");
+  gearCheckbox.checked = Boolean(v.has_gear_oil);
+  gearCheckbox.disabled = v.type !== "機車";
+}
+
+export function openVehicleModal() {
+  syncVehicleModalOptions();
+  document.getElementById("vehicle-modal")?.classList.remove("hidden");
+}
+
+export function closeVehicleModal() {
+  document.getElementById("vehicle-modal")?.classList.add("hidden");
+}
+

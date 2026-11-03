@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>雲端智慧黑手車庫｜家庭多車保養與原廠零件管理</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <!-- 頂部導覽列 -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-icon">🏍️🚗</span>
+        <div>
+          <h1 class="brand-title">頂級黑手智慧車庫管理系統</h1>
+          <p class="brand-subtitle">家庭多車保養履歷 ‧ 多張憑證相簿 ‧ 常用原廠零件庫</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" id="btn-mobile-add-record" class="btn btn-primary mobile-only">
+          ➕ 新增保養
+        </button>
+        <button type="button" id="btn-open-vehicle-modal" class="btn btn-secondary">
+          🚗 車輛管理
+        </button>
+      </div>
+    </div>
+
+    <!-- 車輛切換 Tabs -->
+    <div class="vehicle-tabs-bar">
+      <nav id="vehicle-tabs" class="vehicle-tabs" aria-label="車輛切換"></nav>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main class="workspace">
+    <!-- 左欄：新增 / 編輯保養紀錄表單 -->
+    <aside class="sidebar-panel" id="record-form-panel">
+      <div class="card form-card">
+        <div class="card-header">
+          <h2 id="record-form-title">➕ 新增保養紀錄</h2>
+          <span id="record-form-vehicle-badge" class="badge badge-info"></span>
+        </div>
+
+        <div id="edit-record-banner" class="edit-banner hidden">
+          <div class="edit-banner-text">
+            <strong>✏️ 編輯模式：</strong>
+            <span id="edit-record-label"></span>
+          </div>
+          <button type="button" id="btn-cancel-edit-record" class="btn btn-sm btn-ghost">取消編輯</button>
+        </div>
+
+        <form id="record-form" novalidate>
+          <div class="form-group">
+            <label for="f-vehicle">保養車輛</label>
+            <select id="f-vehicle" class="form-control" required></select>
+            <small id="f-vehicle-caption" class="form-hint"></small>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="f-date">保養日期</label>
+              <input type="date" id="f-date" class="form-control" required />
+            </div>
+            <div class="form-group">
+              <label for="f-odometer">當前里程數 (km)</label>
+              <input type="number" id="f-odometer" class="form-control" min="0" step="100" required />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="f-category">保養項目類別</label>
+            <select id="f-category" class="form-control" required></select>
+          </div>
+
+          <!-- 從常用原廠零件庫快速帶入 -->
+          <div id="quick-parts-box" class="quick-parts-box hidden">
+            <div class="quick-parts-header">
+              <span>🔩 點選本車常用零件快速帶入規格與價格：</span>
+              <button type="button" id="btn-goto-parts-tab" class="link-btn">管理零件庫 →</button>
+            </div>
+            <div id="quick-parts-chips" class="quick-parts-chips"></div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="f-spec">油品 / 零件規格（或料號）</label>
+              <input type="text" id="f-spec" class="form-control" placeholder="例：5W-30 / 15410-MCJ-000" />
+            </div>
+            <div class="form-group">
+              <label for="f-cost">花費金額 (元)</label>
+              <input type="number" id="f-cost" class="form-control" min="0" step="0.5" value="0" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="f-notes">備註說明</label>
+            <textarea id="f-notes" class="form-control" rows="2" placeholder="輸入本次保養心得、更換明細或師傅建議..."></textarea>
+          </div>
+
+          <!-- 編輯模式：既有照片保留 / 移除管理 -->
+          <div id="existing-record-photos-group" class="form-group hidden">
+            <label>已儲存照片（點擊右上角 ✕ 可移除該張照片）</label>
+            <div id="existing-record-photos-list" class="photo-Grid-preview"></div>
+          </div>
+
+          <!-- 多張照片上傳區 -->
+          <div class="form-group">
+            <label for="f-photos">上傳發票憑證或施工相片（支援單次或分批選取多張）</label>
+            <label class="upload-dropzone" for="f-photos">
+              <input type="file" id="f-photos" accept="image/jpeg,image/png,image/webp" multiple />
+              <span class="upload-dropzone-icon">📷</span>
+              <span class="upload-dropzone-text">點擊拍照或選取多張圖片 (JPG / PNG)</span>
+            </label>
+            <div id="staged-record-photos-list" class="photo-Grid-preview"></div>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="btn-save-record" class="btn btn-primary btn-block">
+              💾 儲存本次保養紀錄
+            </button>
+          </div>
+        </form>
+      </div>
+    </aside>
+
+    <!-- 右欄：車輛儀表板、保養履歷與常用原廠零件庫 -->
+    <section class="content-panel">
+      <!-- KPI 統計卡片 -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">累計保養次數</span>
+          <strong class="kpi-value" id="kpi-records-count">0 次</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">累計保養花費</span>
+          <strong class="kpi-value kpi-cost" id="kpi-total-cost">$ 0 元</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">最近保養里程</span>
+          <strong class="kpi-value" id="kpi-latest-odometer">0 km</strong>
+        </div>
+        <div class="kpi-card kpi-clickable" id="kpi-parts-card" title="點擊切換至常用原廠零件庫">
+          <span class="kpi-label">常用原廠零件庫</span>
+          <strong class="kpi-value kpi-parts" id="kpi-parts-count">0 項</strong>
+        </div>
+      </div>
+
+      <!-- 子功能切換 Tabs：保養履歷 vs 常用原廠零件庫 -->
+      <div class="subtabs-bar">
+        <div class="subtabs">
+          <button type="button" class="subtab-btn active" data-subtab="records" id="tab-btn-records">
+            📋 保養履歷明細
+          </button>
+          <button type="button" class="subtab-btn" data-subtab="parts" id="tab-btn-parts">
+            🔩 常用原廠零件庫 <span id="subtab-parts-badge" class="tab-pill">0</span>
+          </button>
+        </div>
+        <div id="subtab-right-actions">
+          <button type="button" id="btn-open-add-part" class="btn btn-primary btn-sm hidden">
+            ➕ 新增原廠零件
+          </button>
+        </div>
+      </div>
+
+      <!-- 子分頁 1：保養履歷明細 -->
+      <div id="subtab-panel-records" class="subtab-panel">
+        <div class="card">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <select id="record-filter-category" class="form-control form-control-sm">
+                <option value="">全部保養項目</option>
+              </select>
+              <input
+                type="search"
+                id="record-search-input"
+                class="form-control form-control-sm"
+                placeholder="搜尋規格、料號、備註或日期..."
+              />
+            </div>
+            <div class="toolbar-right">
+              <span id="record-filtered-summary" class="text-muted"></span>
+            </div>
+          </div>
+
+          <div id="records-empty-state" class="empty-state hidden">
+            <div class="empty-icon">🛠️</div>
+            <h3>目前尚無保養履歷</h3>
+            <p>今天換機油或保養了嗎？在左側表單輸入里程並拍下發票或施工照吧！</p>
+          </div>
+
+          <div id="records-table-wrapper" class="table-responsive">
+            <table class="data-table" id="records-table">
+              <thead>
+                <tr>
+                  <th>日期</th>
+                  <th>里程數</th>
+                  <th>保養項目</th>
+                  <th>油品 / 零件規格</th>
+                  <th>花費</th>
+                  <th>憑證照片 (可多張)</th>
+                  <th>備註</th>
+                  <th class="text-right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="records-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 子分頁 2：該車輛常用原廠零件庫 -->
+      <div id="subtab-panel-parts" class="subtab-panel hidden">
+        <div class="card">
+          <div class="toolbar">
+            <div class="toolbar-left">
+              <select id="part-filter-category" class="form-control form-control-sm">
+                <option value="">全部保養類別</option>
+              </select>
+              <input
+                type="search"
+                id="part-search-input"
+                class="form-control form-control-sm"
+                placeholder="搜尋零件名稱、原廠料號、規格..."
+              />
+            </div>
+            <div class="toolbar-right">
+              <button type="button" id="btn-open-add-part-inline" class="btn btn-primary btn-sm">
+                ➕ 新增常用零件
+              </button>
+            </div>
+          </div>
+
+          <div id="parts-empty-state" class="empty-state hidden">
+            <div class="empty-icon">🔩</div>
+            <h3>此車輛尚未建立常用原廠零件</h3>
+            <p>把常用的原廠機油芯、空濾、火星塞、皮帶或墊片「料號與包裝照片」存進來，下次網購叫料或保養時一秒查到！</p>
+            <button type="button" id="btn-empty-add-part" class="btn btn-primary">
+              ➕ 立即建立第一個原廠零件
+            </button>
+          </div>
+
+          <div id="parts-grid" class="parts-grid"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== Modal 1：新增 / 編輯常用原廠零件 ==================== -->
+  <div id="part-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="part-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="part-modal-title">🔩 新增常用原廠零件</h3>
+        <button type="button" class="modal-close" data-close-modal="part-modal" aria-label="關閉">✕</button>
+      </div>
+      <form id="part-form" novalidate>
+        <div class="modal-body">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="p-name">零件名稱 <span class="required">*</span></label>
+              <input type="text" id="p-name" class="form-control" placeholder="例：原廠機油濾芯 / 空氣濾網" required />
+            </div>
+            <div class="form-group">
+              <label for="p-number">原廠料號 (Part No.)</label>
+              <input type="text" id="p-number" class="form-control" placeholder="例：15410-MCJ-000" />
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="p-category">對應保養項目類別</label>
+              <select id="p-category" class="form-control"></select>
+            </div>
+            <div class="form-group">
+              <label for="p-price">參考單價 (元)</label>
+              <input type="number" id="p-price" class="form-control" min="0" step="1" value="0" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="p-spec">規格 / 適用型號補充</label>
+            <input type="text" id="p-spec" class="form-control" placeholder="例：NGK CR8E / 洩油螺絲墊片 M12 / 建議每 5,000 km 更換" />
+          </div>
+
+          <div class="form-group">
+            <label for="p-notes">備註（購買賣場、更換週期或安裝注意事項）</label>
+            <textarea id="p-notes" class="form-control" rows="2" placeholder="例：材料行拿 $180、扭力 18 N·m..."></textarea>
+          </div>
+
+          <!-- 編輯零件時既有圖片管理 -->
+          <div id="existing-part-photos-group" class="form-group hidden">
+            <label>已儲存零件照片（點擊 ✕ 可移除）</label>
+            <div id="existing-part-photos-list" class="photo-Grid-preview"></div>
+          </div>
+
+          <!-- 零件圖片上傳（支援多張） -->
+          <div class="form-group">
+            <label for="p-photos">零件照片（可拍原廠料號貼紙、外盒與零件本體，支援多張）</label>
+            <label class="upload-dropzone" for="p-photos">
+              <input type="file" id="p-photos" accept="image/jpeg,image/png,image/webp" multiple />
+              <span class="upload-dropzone-icon">📸</span>
+              <span class="upload-dropzone-text">點擊上傳零件照片或料號標籤 (可多選)</span>
+            </label>
+            <div id="staged-part-photos-list" class="photo-Grid-preview"></div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="part-modal">取消</button>
+          <button type="submit" id="btn-save-part" class="btn btn-primary">💾 儲存零件資料</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== Modal 2：🚗 車輛管理 ==================== -->
+  <div id="vehicle-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="vehicle-modal-title">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="vehicle-modal-title">🚗 車輛管理（新增 / 修改設定 / 刪除）</h3>
+        <button type="button" class="modal-close" data-close-modal="vehicle-modal" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="vehicle-mgmt-grid">
+          <!-- 區塊 1：新增車輛 -->
+          <div class="mgmt-box">
+            <h4>➕ 新增車輛</h4>
+            <form id="form-add-vehicle">
+              <div class="form-group">
+                <label for="vm-add-name">車輛名稱</label>
+                <input type="text" id="vm-add-name" class="form-control" placeholder="例：老爸的 RAV4" required />
+              </div>
+              <div class="form-group">
+                <label for="vm-add-type">車種</label>
+                <select id="vm-add-type" class="form-control">
+                  <option value="機車">機車</option>
+                  <option value="汽車">汽車</option>
+                </select>
+              </div>
+              <div class="form-group checkbox-group" id="vm-add-gear-wrap">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="vm-add-gear" checked />
+                  <span>使用齒輪油（機車專用）</span>
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-block">➕ 建立新車輛</button>
+            </form>
+          </div>
+
+          <!-- 區塊 2：修改車輛設定 -->
+          <div class="mgmt-box">
+            <h4>⚙️ 修改車輛設定</h4>
+            <form id="form-edit-vehicle">
+              <div class="form-group">
+                <label for="vm-edit-select">選擇要修改的車輛</label>
+                <select id="vm-edit-select" class="form-control"></select>
+              </div>
+              <div class="form-group">
+                <label for="vm-edit-name">車輛名稱</label>
+                <input type="text" id="vm-edit-name" class="form-control" required />
+              </div>
+              <div class="form-group">
+                <label for="vm-edit-cats">保養項目清單（每行一項）</label>
+                <textarea id="vm-edit-cats" class="form-control" rows="5" required></textarea>
+              </div>
+              <div class="form-group">
+                <label for="vm-edit-spec">預設油品規格</label>
+                <input type="text" id="vm-edit-spec" class="form-control" />
+              </div>
+              <div class="form-group checkbox-group" id="vm-edit-gear-wrap">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="vm-edit-gear" />
+                  <span>使用齒輪油</span>
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-block">💾 儲存車輛設定</button>
+            </form>
+          </div>
+
+          <!-- 區塊 3：刪除車輛 -->
+          <div class="mgmt-box mgmt-danger">
+            <h4>🗑 刪除車輛</h4>
+            <form id="form-delete-vehicle">
+              <div class="form-group">
+                <label for="vm-del-select">要刪除的車輛</label>
+                <select id="vm-del-select" class="form-control"></select>
+              </div>
+              <p class="danger-note">
+                ⚠️ 注意：刪除車輛將會<strong>永久刪除該車所有保養紀錄、常用零件庫與所有上傳的照片檔案</strong>，無法復原。
+              </p>
+              <div class="form-group checkbox-group">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="vm-del-confirm" />
+                  <span>我確認刪除這輛車及其所有資料</span>
+                </label>
+              </div>
+              <button type="submit" class="btn btn-danger btn-block">🗑 永久刪除車輛</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== Modal 3：全螢幕多圖檢視燈箱 (Lightbox) ==================== -->
+  <div id="lightbox-modal" class="lightbox-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="lightbox-header">
+      <div class="lightbox-title-wrap">
+        <span id="lightbox-counter" class="lightbox-counter">1 / 1</span>
+        <span id="lightbox-caption" class="lightbox-caption"></span>
+      </div>
+      <div class="lightbox-actions">
+        <a id="lightbox-open-raw" href="#" target="_blank" rel="noopener" class="btn btn-sm btn-secondary">🔍 原圖開啟</a>
+        <button type="button" id="lightbox-close" class="lightbox-close-btn" aria-label="關閉">✕</button>
+      </div>
+    </div>
+
+    <div class="lightbox-stage">
+      <button type="button" id="lightbox-prev" class="lightbox-nav lightbox-prev" aria-label="上一張">◀</button>
+      <div class="lightbox-img-container">
+        <img id="lightbox-img" src="" alt="保養憑證或零件照片" />
+      </div>
+      <button type="button" id="lightbox-next" class="lightbox-nav lightbox-next" aria-label="下一張">▶</button>
+    </div>
+
+    <div id="lightbox-thumbs" class="lightbox-thumbs"></div>
+  </div>
+
+  <!-- Toast 通知容器 -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- 模組化 ES6 JavaScript 入口 -->
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>
+

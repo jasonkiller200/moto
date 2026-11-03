@@ -1,0 +1,34 @@
+/**
+ * 全域前端狀態管理 (Store)
+ */
+
+export const state = {
+  vehicles: [],
+  activeVehicleId: null,
+  activeSubTab: "records", // 'records' | 'parts'
+
+  // 當前選定車輛的儀表板資料
+  records: [],
+  parts: [],
+  stats: {
+    total_records: 0,
+    total_cost: 0,
+    latest_odometer: 0,
+    total_parts: 0,
+  },
+
+  // 保養紀錄編輯狀態
+  editingRecord: null,
+
+  // 零件編輯狀態
+  editingPart: null,
+};
+
+export function getActiveVehicle() {
+  return state.vehicles.find((v) => v.id === Number(state.activeVehicleId)) || null;
+}
+
+export function getVehicleById(id) {
+  return state.vehicles.find((v) => v.id === Number(id)) || null;
+}
+
