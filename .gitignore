@@ -1,0 +1,23 @@
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local SQLite database & uploaded media
+garage_maintenance.db
+garage_maintenance.db-journal
+garage_maintenance.db-wal
+garage_maintenance.db-shm
+maintenance_media/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+

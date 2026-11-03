@@ -1,0 +1,141 @@
+"""資料庫連線管理、資料表建立與舊版 schema 遷移。
+
+連線策略：每次操作開一個「短命連線」（context manager），
+成功自動 commit、例外自動 rollback、結束必關閉。
+這從根上避免舊版「共享連線 + 未 commit 交易」造成 database is locked。
+"""
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
+
+from config import DB_PATH, MEDIA_DIR, DEFAULT_VEHICLES, CATEGORY_PRESETS, DEFAULT_SPEC, preset_key
+
+
+@contextmanager
+def db():
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS vehicles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    type TEXT NOT NULL,
+    has_gear_oil INTEGER NOT NULL DEFAULT 0,
+    category_list TEXT,
+    default_spec TEXT
+);
+
+CREATE TABLE IF NOT EXISTS records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    vehicle_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    odometer INTEGER NOT NULL,
+    category TEXT,
+    oil_spec TEXT,
+    cost REAL,
+    photo_name TEXT,
+    notes TEXT,
+    FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_records_vehicle ON records (vehicle_id, odometer);
+"""
+
+VEHICLES_TABLE = """
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    type TEXT NOT NULL,
+    has_gear_oil INTEGER NOT NULL DEFAULT 0,
+    category_list TEXT,
+    default_spec TEXT
+"""
+
+RECORDS_TABLE = """
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    vehicle_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    odometer INTEGER NOT NULL,
+    category TEXT,
+    oil_spec TEXT,
+    cost REAL,
+    photo_name TEXT,
+    notes TEXT,
+    FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)
+"""
+
+
+def init_db() -> None:
+    """建表 + 遷移 + 首次啟動 seed（冪等，可每次執行都呼叫）。"""
+    os.makedirs(MEDIA_DIR, exist_ok=True)
+    with db() as conn:
+        conn.executescript(SCHEMA)
+        _migrate(conn)
+        _seed_default_vehicles(conn)
+
+
+def _migrate(conn) -> None:
+    """升級 2026-11-02 單檔版的舊資料庫：
+    1. vehicles 補 has_gear_oil / category_list / default_spec 欄位，
+       並以舊版語意回填預設（光陽 G7 = 無齒輪油，其他機車 = 有齒輪油）。
+    2. records.cost 由 INTEGER 重建為 REAL。
+    """
+    vcols = {r[1] for r in conn.execute("PRAGMA table_info(vehicles)")}
+    if "has_gear_oil" not in vcols:
+        conn.execute("ALTER TABLE vehicles ADD COLUMN has_gear_oil INTEGER NOT NULL DEFAULT 0")
+    if "category_list" not in vcols:
+        conn.execute("ALTER TABLE vehicles ADD COLUMN category_list TEXT")
+    if "default_spec" not in vcols:
+        conn.execute("ALTER TABLE vehicles ADD COLUMN default_spec TEXT")
+
+    for row in conn.execute("SELECT id, name, type, has_gear_oil, category_list FROM vehicles"):
+        if row["category_list"]:
+            continue
+        # 舊版 DB 沒有 has_gear_oil 資訊，用舊版硬編碼語意：只有「光陽 G7」不用齒輪油
+        if row["type"] == "汽車":
+            key = "car"
+            gear = False
+        elif row["name"] == "光陽 G7":
+            key = "scooter_cvt"
+            gear = False
+        else:
+            key = "scooter_gear"
+            gear = True
+        conn.execute(
+            "UPDATE vehicles SET has_gear_oil=?, category_list=?, default_spec=? WHERE id=?",
+            (int(gear), json.dumps(CATEGORY_PRESETS[key], ensure_ascii=False), DEFAULT_SPEC[key], row["id"]),
+        )
+
+    rcost = [r for r in conn.execute("PRAGMA table_info(records)") if r[1] == "cost"]
+    if rcost and rcost[0][2].upper() == "INTEGER":
+        conn.execute("ALTER TABLE records RENAME TO records_legacy")
+        conn.execute(f"CREATE TABLE records ({RECORDS_TABLE})")
+        conn.execute(
+            """
+            INSERT INTO records (id, vehicle_id, date, odometer, category, oil_spec, cost, photo_name, notes)
+            SELECT id, vehicle_id, date, odometer, category, oil_spec, cost, photo_name, notes
+            FROM records_legacy
+            """
+        )
+        conn.execute("DROP TABLE records_legacy")
+
+
+def _seed_default_vehicles(conn) -> None:
+    for name, v_type, has_gear_oil in DEFAULT_VEHICLES:
+        key = preset_key(v_type, has_gear_oil)
+        conn.execute(
+            "INSERT OR IGNORE INTO vehicles (name, type, has_gear_oil, category_list, default_spec) VALUES (?,?,?,?,?)",
+            (name, v_type, int(has_gear_oil),
+             json.dumps(CATEGORY_PRESETS[key], ensure_ascii=False), DEFAULT_SPEC[key]),
+        )
