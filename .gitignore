@@ -15,6 +15,10 @@ garage_maintenance.db-wal
 garage_maintenance.db-shm
 maintenance_media/
 
+# Background service logs & PID
+server.log*
+server.pid
+
 # IDE & OS
 .vscode/
 .idea/

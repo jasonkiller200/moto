@@ -28,16 +28,36 @@
 
 ---
 
-## 執行方式
+## 執行方式（含開機自動啟動背景服務）
 
 需求：Windows / macOS / Linux、Python 3.11+、Flask 3.0+。
 
+### 方式一：Windows 開機自動啟動背景服務（推薦，無視窗常駐）
+專案內建 PowerShell 服務管理工具 `service.ps1`，透過 `pythonw.exe` 在背景無視窗執行，並自動將日誌寫入 `server.log`：
+
+```powershell
+cd D:\ai_develop\moto
+
+# 註冊 Windows 登入自動啟動，並立即在背景啟動服務
+powershell -ExecutionPolicy Bypass -File .\service.ps1 install
+
+# 查看目前服務執行狀態、PID 與最新日誌
+powershell -ExecutionPolicy Bypass -File .\service.ps1 status
+
+# 重新啟動 / 停止背景服務
+powershell -ExecutionPolicy Bypass -File .\service.ps1 restart
+powershell -ExecutionPolicy Bypass -File .\service.ps1 stop
+
+# 取消開機自動啟動並停止服務
+powershell -ExecutionPolicy Bypass -File .\service.ps1 uninstall
+```
+
+### 方式二：手動前景啟動（開發除錯用）
 ```powershell
 cd D:\ai_develop\moto
 
 # 1. 安裝依賴（使用 uv 或 pip）
 uv pip install -r requirements.txt
-# 或 .venv\Scripts\python.exe -m pip install -r requirements.txt
 
 # 2. 啟動伺服器（預設綁定 0.0.0.0:8599）
 .venv\Scripts\python.exe run.py
