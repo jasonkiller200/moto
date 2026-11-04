@@ -2,19 +2,19 @@
  * 主程式入口 (main.js)：協調全站狀態、車輛分頁、保養履歷與常用原廠零件庫
  */
 
-import { api } from "./api.js?v=4";
-import { state, getActiveVehicle } from "./state.js?v=4";
-import { escapeHtml, showToast } from "./ui/toast.js?v=4";
-import { initLightbox } from "./ui/lightbox.js?v=4";
+import { api } from "./api.js";
+import { state, getActiveVehicle } from "./state.js";
+import { escapeHtml, showToast } from "./ui/toast.js";
+import { initLightbox } from "./ui/lightbox.js";
 import {
   initRecordForm,
   openRecordModal,
   syncRecordFormForActiveVehicle,
   renderQuickPartsChips,
-} from "./ui/recordForm.js?v=4";
-import { initRecordList, syncRecordFilterOptions, renderRecordList } from "./ui/recordList.js?v=4";
-import { initPartLibrary, openPartModal, syncPartFilterOptions, renderPartLibrary } from "./ui/partLibrary.js?v=4";
-import { initVehicleModal, openVehicleModal } from "./ui/vehicleModal.js?v=4";
+} from "./ui/recordForm.js";
+import { initRecordList, syncRecordFilterOptions, renderRecordList } from "./ui/recordList.js";
+import { initPartLibrary, openPartModal, syncPartFilterOptions, renderPartLibrary } from "./ui/partLibrary.js";
+import { initVehicleModal, openVehicleModal } from "./ui/vehicleModal.js";
 
 function renderVehicleTabs() {
   const nav = document.getElementById("vehicle-tabs");
