@@ -86,5 +86,25 @@ export const api = {
       method: "DELETE",
     });
   },
+
+  getAiConfig() {
+    return requestJson("/api/ai/config");
+  },
+
+  updateAiConfig(payload) {
+    return requestJson("/api/ai/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  sendAiChat(payload) {
+    return requestJson("/api/ai/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
 };
 

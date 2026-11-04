@@ -15,6 +15,7 @@ import {
 import { initRecordList, syncRecordFilterOptions, renderRecordList } from "./ui/recordList.js";
 import { initPartLibrary, openPartModal, syncPartFilterOptions, renderPartLibrary } from "./ui/partLibrary.js";
 import { initVehicleModal, openVehicleModal } from "./ui/vehicleModal.js";
+import { initAiAssistant, syncAiAssistantVehicleHeader } from "./ui/aiAssistant.js";
 
 function renderVehicleTabs() {
   const nav = document.getElementById("vehicle-tabs");
@@ -164,6 +165,7 @@ async function loadActiveVehicleDashboard(resetFormValues = true) {
     syncPartFilterOptions();
     renderPartLibrary();
     syncRecordFormForActiveVehicle(resetFormValues);
+    syncAiAssistantVehicleHeader();
   } catch (err) {
     showToast(err.message || "載入車輛資料失敗", "error");
   }
@@ -235,6 +237,8 @@ async function initApp() {
       await refreshBootstrapAndSelect(preferredVid);
     },
   });
+
+  initAiAssistant();
 
   // 綁定「➕ 新增保養紀錄」與「🔩 新增原廠零件」快捷按鈕
   document.getElementById("btn-hero-add-record")?.addEventListener("click", () => openRecordModal(null));

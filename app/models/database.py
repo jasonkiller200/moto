@@ -97,6 +97,11 @@ CREATE TABLE IF NOT EXISTS parts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_parts_vehicle ON parts (vehicle_id, category);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
+);
 """
 
 VEHICLES_TABLE = """
@@ -210,3 +215,21 @@ def _seed_default_vehicles(conn) -> None:
             (name, v_type, int(has_gear_oil),
              json.dumps(CATEGORY_PRESETS[key], ensure_ascii=False), DEFAULT_SPEC[key]),
         )
+
+
+def get_setting(key: str, default: str = "") -> str:
+    """讀取單一系統設定值（若不存在則回傳 default）。"""
+    with db() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row and row["value"] is not None else default
+
+
+def set_setting(key: str, value: str) -> None:
+    """寫入或更新單一系統設定值。"""
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, str(value or "")),
+        )
+

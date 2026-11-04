@@ -18,6 +18,7 @@ maintenance_media/
 # Background service logs & PID
 server.log*
 server.pid
+.ai_sessions/
 
 # IDE & OS
 .vscode/

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>雲端智慧黑手車庫｜家庭多車保養與原廠零件管理</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/css/style.css?v=4" />
+  <link rel="stylesheet" href="/static/css/style.css?v=6" />
 </head>
 <body>
   <!-- 頂部導覽列 -->
@@ -15,10 +15,13 @@
         <span class="brand-icon">🏍️🚗</span>
         <div>
           <h1 class="brand-title">頂級黑手智慧車庫管理系統</h1>
-          <p class="brand-subtitle">家庭多車保養履歷 ‧ 多張憑證相簿 ‧ 常用原廠零件庫</p>
+          <p class="brand-subtitle">家庭多車保養履歷 ‧ 多張憑證相簿 ‧ 常用原廠零件庫 ‧ AI 維修技師</p>
         </div>
       </div>
       <div class="topbar-actions">
+        <button type="button" id="btn-topbar-ai" class="btn btn-ai-glow">
+          🧑‍🔧 AI 維修技師
+        </button>
         <button type="button" id="btn-open-vehicle-modal" class="btn btn-secondary">
           🚗 車輛管理
         </button>
@@ -49,6 +52,9 @@
         </div>
       </div>
       <div class="vehicle-hero-actions">
+        <button type="button" id="btn-hero-ai" class="btn btn-ai-accent">
+          🤖 AI 保養健檢與問診
+        </button>
         <button type="button" id="btn-hero-add-record" class="btn btn-primary">
           ➕ 新增保養紀錄
         </button>
@@ -502,10 +508,112 @@
     <div id="lightbox-thumbs" class="lightbox-thumbs"></div>
   </div>
 
+  <!-- ==================== 右下角懸浮 AI 技師按鈕 ==================== -->
+  <button type="button" id="btn-fab-ai" class="ai-fab-btn" title="開啟 AI 汽機車維修技師">
+    <span class="ai-fab-icon">🧑‍🔧</span>
+    <span class="ai-fab-label">AI 黑手技師</span>
+  </button>
+
+  <!-- ==================== Slide-Over：🤖 AI 汽機車維修助手側邊抽屜 ==================== -->
+  <div id="ai-drawer-backdrop" class="ai-drawer-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ai-drawer-title">
+    <aside class="ai-drawer">
+      <div class="ai-drawer-header">
+        <div class="ai-drawer-title-group">
+          <div class="ai-drawer-title-row">
+            <h3 id="ai-drawer-title">🧑‍🔧 AI 汽機車維修助手</h3>
+            <span id="ai-engine-badge" class="ai-engine-badge sdk-ready">⚡ Antigravity SDK</span>
+          </div>
+          <div class="ai-drawer-sub-row">
+            <span id="ai-vehicle-context-badge" class="ai-vehicle-badge">載入中...</span>
+          </div>
+        </div>
+        <div class="ai-drawer-header-actions">
+          <button type="button" id="btn-toggle-ai-settings" class="btn btn-xs btn-ghost" title="引擎與 API Key 設定">
+            ⚙️ 引擎設定
+          </button>
+          <button type="button" id="btn-clear-ai-chat" class="btn btn-xs btn-ghost" title="清除並開啟新對話">
+            🧹 新對話
+          </button>
+          <button type="button" id="btn-close-ai-drawer" class="modal-close" aria-label="關閉">✕</button>
+        </div>
+      </div>
+
+      <!-- 可收合：方案 B (google-antigravity SDK) 引擎與 API Key 設定面板 -->
+      <div id="ai-settings-panel" class="ai-settings-panel hidden">
+        <form id="ai-settings-form">
+          <div class="ai-settings-title">⚙️ Google Antigravity SDK (方案 B) 引擎設定</div>
+          <p id="ai-key-status-hint" class="ai-settings-hint"></p>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="ai-cfg-mode">執行引擎模式</label>
+              <select id="ai-cfg-mode" class="form-control form-control-sm">
+                <option value="sdk">⚡ 方案 B：google-antigravity Python SDK (推薦)</option>
+                <option value="cli">🔗 方案 A：本機 agy.exe CLI (OAuth 免金鑰模式)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="ai-cfg-model">AI 模型</label>
+              <select id="ai-cfg-model" class="form-control form-control-sm">
+                <option value="gemini-3.8-flash">gemini-3.8-flash (SDK 預設高速)</option>
+                <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                <option value="gemini-2.5-pro">gemini-2.5-pro (深度推理)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="ai-cfg-apikey">Gemini API Key (供方案 B SDK 原生工具呼叫使用)</label>
+            <input
+              type="password"
+              id="ai-cfg-apikey"
+              class="form-control form-control-sm"
+              placeholder="貼上您的 GEMINI_API_KEY (AIzaSy...)"
+              autocomplete="off"
+            />
+          </div>
+          <div class="ai-settings-actions">
+            <button type="submit" class="btn btn-primary btn-sm">💾 儲存引擎設定</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- 一鍵快捷診斷按鈕列 -->
+      <div class="ai-quick-bar">
+        <button type="button" class="ai-quick-chip" data-ai-quick="health_check">
+          🩺 保養健檢與下次建議
+        </button>
+        <button type="button" class="ai-quick-chip" data-ai-quick="symptom_diag">
+          🔍 異常症狀與通病排查
+        </button>
+        <button type="button" class="ai-quick-chip" data-ai-quick="parts_lookup">
+          🔩 查詢耗材規格與料號
+        </button>
+        <button type="button" class="ai-quick-chip" data-ai-quick="cost_analysis">
+          💰 歷史花費與養車分析
+        </button>
+      </div>
+
+      <!-- 對話訊息區 -->
+      <div id="ai-chat-messages" class="ai-chat-messages"></div>
+
+      <!-- 底部輸入框 -->
+      <form id="ai-chat-form" class="ai-chat-input-bar">
+        <textarea
+          id="ai-chat-input"
+          class="ai-chat-textarea"
+          rows="2"
+          placeholder="詢問 AI 黑手技師（例：這台車下次該換什麼？怠速不穩怎麼查？幫我比對車庫所有車的保養狀況...）"
+        ></textarea>
+        <button type="submit" id="btn-ai-send" class="btn btn-primary ai-send-btn">
+          發送 ➤
+        </button>
+      </form>
+    </aside>
+  </div>
+
   <!-- Toast 通知容器 -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- 模組化 ES6 JavaScript 入口 -->
-  <script type="module" src="/static/js/main.js?v=5"></script>
+  <script type="module" src="/static/js/main.js?v=6"></script>
 </body>
 </html>

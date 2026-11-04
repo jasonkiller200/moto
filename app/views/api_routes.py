@@ -3,7 +3,7 @@ import json
 from flask import Blueprint, jsonify, request
 
 from config import CATEGORY_PRESETS, DEFAULT_SPEC, VEHICLE_TYPES
-from ..controllers import PartController, RecordController, VehicleController
+from ..controllers import AiController, PartController, RecordController, VehicleController
 from ..models import PartModel, RecordModel, VehicleModel
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
@@ -289,4 +289,52 @@ def delete_part(part_id: int):
     name = existing.name
     PartController.delete(part_id)
     return jsonify({"message": f"🗑 已刪除零件【{name}】"})
+
+
+# =============================================================================
+# AI 汽機車維修助手 API (方案 B: google-antigravity SDK)
+# =============================================================================
+
+@api_bp.route("/ai/config", methods=["GET"])
+def get_ai_config():
+    """取得 AI 維修助手的引擎狀態與設定。"""
+    return jsonify(AiController.get_config_status())
+
+
+@api_bp.route("/ai/config", methods=["PUT"])
+def update_ai_config():
+    """更新 AI 維修助手的 API Key、引擎模式 (sdk/cli) 與模型名稱。"""
+    payload = request.get_json(silent=True) or {}
+    status = AiController.update_config(
+        api_key=payload.get("api_key"),
+        engine_mode=payload.get("engine_mode"),
+        model=payload.get("model"),
+    )
+    return jsonify({
+        "message": "✅ 已儲存 AI 維修助手引擎設定",
+        "config": status,
+    })
+
+
+@api_bp.route("/ai/chat", methods=["POST"])
+def ai_chat():
+    """執行 AI 汽機車維修助手對話（自動帶入指定車輛上下文並支援 Function Calling）。"""
+    payload = request.get_json(silent=True) or {}
+    message = payload.get("message", "")
+    vehicle_id = payload.get("vehicle_id")
+    conversation_id = payload.get("conversation_id")
+
+    try:
+        vid = int(vehicle_id) if vehicle_id is not None and str(vehicle_id).strip() != "" else None
+        result = AiController.chat(
+            message=message,
+            vehicle_id=vid,
+            conversation_id=conversation_id,
+        )
+        return jsonify(result)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
 
