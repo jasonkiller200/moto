@@ -1,9 +1,10 @@
 /**
- * 保養紀錄表單元件（支援新增/編輯、單次多張照片預覽與刪減、從原廠零件庫快速帶入）
+ * 保養紀錄模態視窗元件 (#record-modal)
+ * 支援新增/編輯模式、單次多張照片預覽與刪減、從原廠零件庫快速帶入
  */
 
 import { api } from "../api.js";
-import { state, getActiveVehicle, getVehicleById } from "../state.js";
+import { state, getActiveVehicle } from "../state.js";
 import { escapeHtml, showToast, todayIsoString } from "./toast.js";
 import { openLightbox } from "./lightbox.js";
 
@@ -24,17 +25,22 @@ export function initRecordForm({ onRecordSaved, onSwitchVehicle, onGotoPartsTab 
   const vehicleSelect = document.getElementById("f-vehicle");
   const photoInput = document.getElementById("f-photos");
   const form = document.getElementById("record-form");
-  const cancelBtn = document.getElementById("btn-cancel-edit-record");
   const gotoPartsBtn = document.getElementById("btn-goto-parts-tab");
 
-  vehicleSelect?.addEventListener("change", (e) => {
+  // 綁定關閉模態視窗按鈕
+  document.querySelectorAll('[data-close-modal="record-modal"]').forEach((btn) => {
+    btn.addEventListener("click", () => closeRecordModal());
+  });
+
+  vehicleSelect?.addEventListener("change", async (e) => {
     const newVid = Number(e.target.value);
     if (state.editingRecord && state.editingRecord.vehicle_id !== newVid) {
-      cancelEditRecord(false);
+      state.editingRecord = null;
     }
     if (onSwitchVehicleCallback) {
-      onSwitchVehicleCallback(newVid);
+      await onSwitchVehicleCallback(newVid);
     }
+    syncRecordFormForActiveVehicle(true);
   });
 
   photoInput?.addEventListener("change", (e) => {
@@ -46,15 +52,44 @@ export function initRecordForm({ onRecordSaved, onSwitchVehicle, onGotoPartsTab 
     photoInput.value = "";
   });
 
-  cancelBtn?.addEventListener("click", () => {
-    cancelEditRecord(true);
-  });
-
   gotoPartsBtn?.addEventListener("click", () => {
+    closeRecordModal();
     if (onGotoPartsTabCallback) onGotoPartsTabCallback();
   });
 
   form?.addEventListener("submit", handleFormSubmit);
+}
+
+export function openRecordModal(record = null, prefillPart = null) {
+  const vehicle = getActiveVehicle();
+  if (!vehicle) return;
+
+  if (record) {
+    state.editingRecord = record;
+    stagedFiles = [];
+    keptExistingPhotos = [...(record.photo_names || [])];
+    syncRecordFormForActiveVehicle(false);
+  } else {
+    state.editingRecord = null;
+    stagedFiles = [];
+    keptExistingPhotos = [];
+    syncRecordFormForActiveVehicle(true);
+    if (prefillPart) {
+      applyPartToRecordForm(prefillPart);
+    }
+  }
+
+  document.getElementById("record-modal")?.classList.remove("hidden");
+}
+
+export function closeRecordModal() {
+  document.getElementById("record-modal")?.classList.add("hidden");
+  state.editingRecord = null;
+  stagedFiles = [];
+  keptExistingPhotos = [];
+  if (onRecordSavedCallback) {
+    onRecordSavedCallback(false);
+  }
 }
 
 function renderStagedPhotos() {
@@ -179,7 +214,6 @@ export function applyPartToRecordForm(part) {
   }
 
   showToast(`🔩 已帶入零件【${part.name}】至保養表單`, "success");
-  document.getElementById("record-form-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 export function syncRecordFormForActiveVehicle(resetValues = true) {
@@ -191,7 +225,6 @@ export function syncRecordFormForActiveVehicle(resetValues = true) {
   const caption = document.getElementById("f-vehicle-caption");
   const categorySelect = document.getElementById("f-category");
 
-  // 渲染車輛下拉選單
   if (vehicleSelect) {
     vehicleSelect.innerHTML = state.vehicles
       .map((v) => `<option value="${v.id}" ${v.id === vehicle.id ? "selected" : ""}>${escapeHtml(v.name)}</option>`)
@@ -208,7 +241,6 @@ export function syncRecordFormForActiveVehicle(resetValues = true) {
     caption.textContent = `目前車種類型：${vehicle.type}${gearText}`;
   }
 
-  // 渲染保養項目清單
   const cats = [...(vehicle.category_list || [])];
   if (state.editingRecord && state.editingRecord.category && !cats.includes(state.editingRecord.category)) {
     cats.push(state.editingRecord.category);
@@ -269,20 +301,14 @@ function populateFormWithRecord(rec) {
 }
 
 export function startEditRecord(record) {
-  state.editingRecord = record;
-  stagedFiles = [];
-  keptExistingPhotos = [...(record.photo_names || [])];
-
-  syncRecordFormForActiveVehicle(false);
-  document.getElementById("record-form-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  openRecordModal(record, null);
 }
 
 export function cancelEditRecord(rerenderList = true) {
+  document.getElementById("record-modal")?.classList.add("hidden");
   state.editingRecord = null;
-  const vehicle = getActiveVehicle();
-  if (vehicle) {
-    resetFormToVehicleDefaults(vehicle);
-  }
+  stagedFiles = [];
+  keptExistingPhotos = [];
   if (rerenderList && onRecordSavedCallback) {
     onRecordSavedCallback(false);
   }
@@ -329,6 +355,7 @@ async function handleFormSubmit(e) {
     }
 
     showToast(res.message || "儲存成功！", "success");
+    document.getElementById("record-modal")?.classList.add("hidden");
     state.editingRecord = null;
     stagedFiles = [];
     keptExistingPhotos = [];
@@ -342,4 +369,3 @@ async function handleFormSubmit(e) {
     submitBtn.disabled = false;
   }
 }
-

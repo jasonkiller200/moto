@@ -49,8 +49,20 @@ def create_vehicle():
     name = payload.get("name", "")
     v_type = payload.get("type", "機車")
     has_gear_oil = bool(payload.get("has_gear_oil", False))
+    license_plate = payload.get("license_plate", "")
+    engine_number = payload.get("engine_number", "")
+    manufacture_date = payload.get("manufacture_date", "")
+    issue_date = payload.get("issue_date", "")
 
-    vid, err = VehicleController.add(name, v_type, has_gear_oil)
+    vid, err = VehicleController.add(
+        name=name,
+        v_type=v_type,
+        has_gear_oil=has_gear_oil,
+        license_plate=license_plate,
+        engine_number=engine_number,
+        manufacture_date=manufacture_date,
+        issue_date=issue_date,
+    )
     if err:
         return jsonify({"error": err}), 400
     vehicle = VehicleModel.get(vid)
@@ -67,6 +79,10 @@ def update_vehicle(vehicle_id: int):
     has_gear_oil = bool(payload.get("has_gear_oil", False))
     category_list = payload.get("category_list", [])
     default_spec = payload.get("default_spec", "")
+    license_plate = payload.get("license_plate")
+    engine_number = payload.get("engine_number")
+    manufacture_date = payload.get("manufacture_date")
+    issue_date = payload.get("issue_date")
 
     if isinstance(category_list, str):
         category_list = [x.strip() for x in category_list.splitlines() if x.strip()]
@@ -77,6 +93,10 @@ def update_vehicle(vehicle_id: int):
         category_list=category_list,
         default_spec=default_spec,
         name=name,
+        license_plate=license_plate,
+        engine_number=engine_number,
+        manufacture_date=manufacture_date,
+        issue_date=issue_date,
     )
     if err:
         return jsonify({"error": err}), 400

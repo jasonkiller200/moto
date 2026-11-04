@@ -1,12 +1,12 @@
 /**
- * 保養履歷列表元件（支援分類篩選、關鍵字搜尋、多張照片預覽與燈箱檢視、編輯與刪除）
+ * 保養履歷列表元件（支援分類篩選、關鍵字搜尋、多張照片預覽與燈箱檢視、開啟模態視窗編輯與刪除）
  */
 
 import { api } from "../api.js";
 import { state, getActiveVehicle } from "../state.js";
 import { escapeHtml, showToast } from "./toast.js";
 import { openLightbox } from "./lightbox.js";
-import { startEditRecord, cancelEditRecord } from "./recordForm.js";
+import { openRecordModal, startEditRecord, cancelEditRecord } from "./recordForm.js";
 
 let onRecordsChangedCallback = null;
 
@@ -15,9 +15,11 @@ export function initRecordList({ onRecordsChanged }) {
 
   const catFilter = document.getElementById("record-filter-category");
   const searchInput = document.getElementById("record-search-input");
+  const emptyAddBtn = document.getElementById("btn-empty-add-record");
 
   catFilter?.addEventListener("change", () => renderRecordList());
   searchInput?.addEventListener("input", () => renderRecordList());
+  emptyAddBtn?.addEventListener("click", () => openRecordModal(null));
 }
 
 export function syncRecordFilterOptions() {
@@ -141,7 +143,7 @@ export function renderRecordList() {
       });
     });
 
-    // 綁定編輯按鈕
+    // 綁定編輯按鈕（直接開啟保養紀錄 Modal）
     tr.querySelector(".btn-edit-rec").addEventListener("click", () => {
       startEditRecord(rec);
       renderRecordList();
@@ -168,4 +170,3 @@ export function renderRecordList() {
     tbody.appendChild(tr);
   });
 }
-

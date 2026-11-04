@@ -61,7 +61,11 @@ CREATE TABLE IF NOT EXISTS vehicles (
     type TEXT NOT NULL,
     has_gear_oil INTEGER NOT NULL DEFAULT 0,
     category_list TEXT,
-    default_spec TEXT
+    default_spec TEXT,
+    license_plate TEXT NOT NULL DEFAULT '',
+    engine_number TEXT NOT NULL DEFAULT '',
+    manufacture_date TEXT NOT NULL DEFAULT '',
+    issue_date TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS records (
@@ -101,7 +105,11 @@ VEHICLES_TABLE = """
     type TEXT NOT NULL,
     has_gear_oil INTEGER NOT NULL DEFAULT 0,
     category_list TEXT,
-    default_spec TEXT
+    default_spec TEXT,
+    license_plate TEXT NOT NULL DEFAULT '',
+    engine_number TEXT NOT NULL DEFAULT '',
+    manufacture_date TEXT NOT NULL DEFAULT '',
+    issue_date TEXT NOT NULL DEFAULT ''
 """
 
 RECORDS_TABLE = """
@@ -129,7 +137,8 @@ def init_db() -> None:
 
 def _migrate(conn) -> None:
     """升級舊版資料庫：
-    1. vehicles 補 has_gear_oil / category_list / default_spec 欄位。
+    1. vehicles 補 has_gear_oil / category_list / default_spec 以及
+       license_plate / engine_number / manufacture_date / issue_date 欄位。
     2. records.cost 由 INTEGER 重建為 REAL。
     3. records.photo_name 由單一檔名無痛轉為 JSON 陣列格式（支援單次保養多張照片）。
     """
@@ -140,6 +149,14 @@ def _migrate(conn) -> None:
         conn.execute("ALTER TABLE vehicles ADD COLUMN category_list TEXT")
     if "default_spec" not in vcols:
         conn.execute("ALTER TABLE vehicles ADD COLUMN default_spec TEXT")
+    if "license_plate" not in vcols:
+        conn.execute("ALTER TABLE vehicles ADD COLUMN license_plate TEXT NOT NULL DEFAULT ''")
+    if "engine_number" not in vcols:
+        conn.execute("ALTER TABLE vehicles ADD COLUMN engine_number TEXT NOT NULL DEFAULT ''")
+    if "manufacture_date" not in vcols:
+        conn.execute("ALTER TABLE vehicles ADD COLUMN manufacture_date TEXT NOT NULL DEFAULT ''")
+    if "issue_date" not in vcols:
+        conn.execute("ALTER TABLE vehicles ADD COLUMN issue_date TEXT NOT NULL DEFAULT ''")
 
     for row in conn.execute("SELECT id, name, type, has_gear_oil, category_list FROM vehicles"):
         if row["category_list"]:

@@ -73,7 +73,14 @@ function Start-MotoService {
     if (-not (Test-Path $PythonwExe)) {
         throw "Virtualenv pythonw.exe not found: $PythonwExe"
     }
-    Start-Process -FilePath $PythonwExe -ArgumentList $RunScript -WorkingDirectory $ProjectDir
+    try {
+        $null = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+            CommandLine      = "$PythonwExe $RunScript"
+            CurrentDirectory = $ProjectDir
+        } -ErrorAction Stop
+    } catch {
+        Start-Process -FilePath $PythonwExe -ArgumentList $RunScript -WorkingDirectory $ProjectDir
+    }
     Start-Sleep -Seconds 2
     $proc = Get-ServiceProcess
     if ($proc) {
@@ -95,7 +102,10 @@ function Stop-MotoService {
     $targetPid = $proc.Id
     & taskkill.exe /PID $targetPid /T /F 2>$null | Out-Null
     Stop-Process -Id $targetPid -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 800
+    for ($i = 0; $i -lt 15; $i++) {
+        Start-Sleep -Milliseconds 300
+        if (-not (Get-ListeningPid)) { break }
+    }
     if (Test-Path $PidFile) { Remove-Item $PidFile -Force -ErrorAction SilentlyContinue }
     Write-Host "[OK] Stopped MotoGarage background service (PID: $targetPid)." -ForegroundColor Green
 }

@@ -2,14 +2,19 @@
  * 主程式入口 (main.js)：協調全站狀態、車輛分頁、保養履歷與常用原廠零件庫
  */
 
-import { api } from "./api.js";
-import { state } from "./state.js";
-import { escapeHtml, showToast } from "./ui/toast.js";
-import { initLightbox } from "./ui/lightbox.js";
-import { initRecordForm, syncRecordFormForActiveVehicle, renderQuickPartsChips } from "./ui/recordForm.js";
-import { initRecordList, syncRecordFilterOptions, renderRecordList } from "./ui/recordList.js";
-import { initPartLibrary, syncPartFilterOptions, renderPartLibrary } from "./ui/partLibrary.js";
-import { initVehicleModal, openVehicleModal } from "./ui/vehicleModal.js";
+import { api } from "./api.js?v=4";
+import { state, getActiveVehicle } from "./state.js?v=4";
+import { escapeHtml, showToast } from "./ui/toast.js?v=4";
+import { initLightbox } from "./ui/lightbox.js?v=4";
+import {
+  initRecordForm,
+  openRecordModal,
+  syncRecordFormForActiveVehicle,
+  renderQuickPartsChips,
+} from "./ui/recordForm.js?v=4";
+import { initRecordList, syncRecordFilterOptions, renderRecordList } from "./ui/recordList.js?v=4";
+import { initPartLibrary, openPartModal, syncPartFilterOptions, renderPartLibrary } from "./ui/partLibrary.js?v=4";
+import { initVehicleModal, openVehicleModal } from "./ui/vehicleModal.js?v=4";
 
 function renderVehicleTabs() {
   const nav = document.getElementById("vehicle-tabs");
@@ -24,10 +29,11 @@ function renderVehicleTabs() {
     .map((v) => {
       const icon = v.type === "汽車" ? "🚗" : "🏍️";
       const activeClass = v.id === Number(state.activeVehicleId) ? "active" : "";
+      const tagText = v.license_plate ? v.license_plate : v.type;
       return `
         <button type="button" class="vehicle-tab ${activeClass}" data-vid="${v.id}">
           <span>${icon} ${escapeHtml(v.name)}</span>
-          <span class="vehicle-tab-tag">${escapeHtml(v.type)}</span>
+          <span class="vehicle-tab-tag">${escapeHtml(tagText)}</span>
         </button>
       `;
     })
@@ -41,6 +47,76 @@ function renderVehicleTabs() {
       }
     });
   });
+}
+
+function renderVehicleHeroBar() {
+  const vehicle = getActiveVehicle();
+  const iconEl = document.getElementById("hero-vehicle-icon");
+  const nameEl = document.getElementById("hero-vehicle-name");
+  const plateEl = document.getElementById("hero-vehicle-plate-badge");
+  const badgeEl = document.getElementById("hero-vehicle-type-badge");
+  const metaRowEl = document.getElementById("hero-vehicle-meta-row");
+
+  if (!vehicle) {
+    if (nameEl) nameEl.textContent = "尚無車輛";
+    if (plateEl) plateEl.classList.add("hidden");
+    if (badgeEl) badgeEl.textContent = "";
+    if (metaRowEl) metaRowEl.innerHTML = `<span class="vehicle-hero-spec">請點擊右上角「🚗 車輛管理」新增車輛</span>`;
+    return;
+  }
+
+  if (iconEl) iconEl.textContent = vehicle.type === "汽車" ? "🚗" : "🏍️";
+  if (nameEl) nameEl.textContent = vehicle.name;
+
+  if (plateEl) {
+    if (vehicle.license_plate) {
+      plateEl.textContent = vehicle.license_plate;
+      plateEl.classList.remove("hidden");
+    } else {
+      plateEl.textContent = "";
+      plateEl.classList.add("hidden");
+    }
+  }
+
+  if (badgeEl) {
+    const gearNote =
+      vehicle.type === "機車" ? (vehicle.has_gear_oil ? "・有齒輪油" : "・無齒輪油") : "";
+    badgeEl.textContent = `${vehicle.type}${gearNote}`;
+  }
+
+  if (metaRowEl) {
+    const items = [];
+    if (vehicle.default_spec) {
+      items.push(`<span class="hero-meta-item">🛢️ 預設規格：<strong>${escapeHtml(vehicle.default_spec)}</strong></span>`);
+    }
+    if (vehicle.engine_number) {
+      items.push(
+        `<span class="hero-meta-item hero-meta-copy" data-copy="${escapeHtml(vehicle.engine_number)}" title="點擊複製引擎號碼">⚙️ 引擎號碼：<strong>${escapeHtml(vehicle.engine_number)}</strong> 📋</span>`
+      );
+    }
+    if (vehicle.manufacture_date) {
+      items.push(`<span class="hero-meta-item">🏭 出廠年月：<strong>${escapeHtml(vehicle.manufacture_date)}</strong></span>`);
+    }
+    if (vehicle.issue_date) {
+      items.push(`<span class="hero-meta-item">📅 發照日期：<strong>${escapeHtml(vehicle.issue_date)}</strong></span>`);
+    }
+    if (!items.length) {
+      items.push(`<span class="vehicle-hero-spec">可在右上角「🚗 車輛管理」設定車牌、引擎號碼、出廠年月與發照日期</span>`);
+    }
+    metaRowEl.innerHTML = items.join("");
+
+    metaRowEl.querySelectorAll("[data-copy]").forEach((el) => {
+      el.addEventListener("click", async () => {
+        const val = el.getAttribute("data-copy") || "";
+        try {
+          await navigator.clipboard.writeText(val);
+          showToast(`📋 已複製引擎號碼：${val}`, "success");
+        } catch (_) {
+          showToast(`引擎號碼：${val}`, "success");
+        }
+      });
+    });
+  }
 }
 
 function renderKpiStats() {
@@ -63,6 +139,7 @@ export function switchSubTab(tabName) {
 
   document.getElementById("subtab-panel-records")?.classList.toggle("hidden", tabName !== "records");
   document.getElementById("subtab-panel-parts")?.classList.toggle("hidden", tabName !== "parts");
+  document.getElementById("btn-subtab-add-record")?.classList.toggle("hidden", tabName !== "records");
   document.getElementById("btn-open-add-part")?.classList.toggle("hidden", tabName !== "parts");
 }
 
@@ -74,13 +151,13 @@ async function loadActiveVehicleDashboard(resetFormValues = true) {
     state.parts = data.parts || [];
     state.stats = data.stats || { total_records: 0, total_cost: 0, latest_odometer: 0, total_parts: 0 };
 
-    // 同步更新 state.vehicles 中的該車資訊
     const idx = state.vehicles.findIndex((v) => v.id === data.vehicle.id);
     if (idx !== -1) {
       state.vehicles[idx] = data.vehicle;
     }
 
     renderVehicleTabs();
+    renderVehicleHeroBar();
     renderKpiStats();
     syncRecordFilterOptions();
     renderRecordList();
@@ -104,6 +181,7 @@ async function refreshBootstrapAndSelect(preferredVehicleId = null) {
   if (!state.vehicles.length) {
     state.activeVehicleId = null;
     renderVehicleTabs();
+    renderVehicleHeroBar();
     openVehicleModal();
     return;
   }
@@ -158,6 +236,11 @@ async function initApp() {
     },
   });
 
+  // 綁定「➕ 新增保養紀錄」與「🔩 新增原廠零件」快捷按鈕
+  document.getElementById("btn-hero-add-record")?.addEventListener("click", () => openRecordModal(null));
+  document.getElementById("btn-subtab-add-record")?.addEventListener("click", () => openRecordModal(null));
+  document.getElementById("btn-hero-add-part")?.addEventListener("click", () => openPartModal(null));
+
   // 綁定子分頁切換按鈕
   document.querySelectorAll(".subtab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -165,18 +248,15 @@ async function initApp() {
     });
   });
 
-  // 點擊 KPI 的「常用原廠零件庫」卡片直接跳到零件庫分頁
+  // 點擊 KPI 卡片切換對應分頁
+  document.getElementById("kpi-records-card")?.addEventListener("click", () => {
+    switchSubTab("records");
+  });
   document.getElementById("kpi-parts-card")?.addEventListener("click", () => {
     switchSubTab("parts");
-  });
-
-  // 手機版頂部「➕ 新增保養」按鈕捲動至表單
-  document.getElementById("btn-mobile-add-record")?.addEventListener("click", () => {
-    document.getElementById("record-form-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   await refreshBootstrapAndSelect();
 }
 
 document.addEventListener("DOMContentLoaded", initApp);
-

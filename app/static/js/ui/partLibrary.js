@@ -6,7 +6,7 @@ import { api } from "../api.js";
 import { state, getActiveVehicle } from "../state.js";
 import { escapeHtml, showToast } from "./toast.js";
 import { openLightbox } from "./lightbox.js";
-import { applyPartToRecordForm } from "./recordForm.js";
+import { openRecordModal } from "./recordForm.js";
 
 let stagedPartFiles = [];
 let keptExistingPartPhotos = [];
@@ -175,12 +175,9 @@ export function renderPartLibrary() {
       }
     });
 
-    // 帶入保養表單
+    // 帶入保養表單（直接彈出新增保養紀錄 Modal 並填入該零件）
     card.querySelector(".btn-use-part").addEventListener("click", () => {
-      applyPartToRecordForm(part);
-      if (onSwitchToRecordsTabCallback) {
-        onSwitchToRecordsTabCallback();
-      }
+      openRecordModal(null, part);
     });
 
     // 編輯零件

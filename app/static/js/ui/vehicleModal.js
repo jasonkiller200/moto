@@ -1,5 +1,6 @@
 /**
  * 🚗 車輛管理 Modal 元件（新增車輛、修改設定、刪除車輛）
+ * 支援欄位：車輛名稱、車種、車牌號碼、引擎號碼、出廠年月、發照日期、保養項目清單、預設油品規格、齒輪油
  */
 
 import { api } from "../api.js";
@@ -38,6 +39,10 @@ export function initVehicleModal({ onVehiclesChanged }) {
     const name = document.getElementById("vm-add-name").value.trim();
     const type = document.getElementById("vm-add-type").value;
     const hasGearOil = document.getElementById("vm-add-gear").checked && type === "機車";
+    const licensePlate = document.getElementById("vm-add-plate")?.value.trim() || "";
+    const engineNumber = document.getElementById("vm-add-engine")?.value.trim() || "";
+    const manufactureDate = document.getElementById("vm-add-mfg-date")?.value.trim() || "";
+    const issueDate = document.getElementById("vm-add-issue-date")?.value.trim() || "";
 
     if (!name) {
       showToast("請輸入車輛名稱", "error");
@@ -49,9 +54,18 @@ export function initVehicleModal({ onVehiclesChanged }) {
         name,
         type,
         has_gear_oil: hasGearOil,
+        license_plate: licensePlate,
+        engine_number: engineNumber,
+        manufacture_date: manufactureDate,
+        issue_date: issueDate,
       });
       showToast(res.message || "已新增車輛", "success");
       document.getElementById("vm-add-name").value = "";
+      if (document.getElementById("vm-add-plate")) document.getElementById("vm-add-plate").value = "";
+      if (document.getElementById("vm-add-engine")) document.getElementById("vm-add-engine").value = "";
+      if (document.getElementById("vm-add-mfg-date")) document.getElementById("vm-add-mfg-date").value = "";
+      if (document.getElementById("vm-add-issue-date")) document.getElementById("vm-add-issue-date").value = "";
+
       if (onVehiclesChangedCallback) {
         await onVehiclesChangedCallback(res.vehicle?.id);
       }
@@ -66,6 +80,10 @@ export function initVehicleModal({ onVehiclesChanged }) {
     e.preventDefault();
     const vid = Number(document.getElementById("vm-edit-select").value);
     const name = document.getElementById("vm-edit-name").value.trim();
+    const licensePlate = document.getElementById("vm-edit-plate")?.value.trim() || "";
+    const engineNumber = document.getElementById("vm-edit-engine")?.value.trim() || "";
+    const manufactureDate = document.getElementById("vm-edit-mfg-date")?.value.trim() || "";
+    const issueDate = document.getElementById("vm-edit-issue-date")?.value.trim() || "";
     const catsRaw = document.getElementById("vm-edit-cats").value;
     const spec = document.getElementById("vm-edit-spec").value.trim();
     const hasGearOil = document.getElementById("vm-edit-gear").checked;
@@ -81,6 +99,10 @@ export function initVehicleModal({ onVehiclesChanged }) {
         has_gear_oil: hasGearOil,
         category_list: categoryList,
         default_spec: spec,
+        license_plate: licensePlate,
+        engine_number: engineNumber,
+        manufacture_date: manufactureDate,
+        issue_date: issueDate,
       });
       showToast(res.message || "已更新設定", "success");
       if (onVehiclesChangedCallback) {
@@ -123,7 +145,10 @@ export function syncVehicleModalOptions() {
   if (!editSelect || !delSelect) return;
 
   const optionsHtml = state.vehicles
-    .map((v) => `<option value="${v.id}">${escapeHtml(v.name)} (${escapeHtml(v.type)})</option>`)
+    .map((v) => {
+      const plateNote = v.license_plate ? ` [${v.license_plate}]` : "";
+      return `<option value="${v.id}">${escapeHtml(v.name)}${escapeHtml(plateNote)} (${escapeHtml(v.type)})</option>`;
+    })
     .join("");
 
   editSelect.innerHTML = optionsHtml;
@@ -141,7 +166,19 @@ function populateEditVehicleFields(vehicleId) {
   const v = getVehicleById(vehicleId);
   if (!v) return;
 
-  document.getElementById("vm-edit-name").value = v.name;
+  document.getElementById("vm-edit-name").value = v.name || "";
+  if (document.getElementById("vm-edit-plate")) {
+    document.getElementById("vm-edit-plate").value = v.license_plate || "";
+  }
+  if (document.getElementById("vm-edit-engine")) {
+    document.getElementById("vm-edit-engine").value = v.engine_number || "";
+  }
+  if (document.getElementById("vm-edit-mfg-date")) {
+    document.getElementById("vm-edit-mfg-date").value = v.manufacture_date || "";
+  }
+  if (document.getElementById("vm-edit-issue-date")) {
+    document.getElementById("vm-edit-issue-date").value = v.issue_date || "";
+  }
   document.getElementById("vm-edit-cats").value = (v.category_list || []).join("\n");
   document.getElementById("vm-edit-spec").value = v.default_spec || "";
 
@@ -158,4 +195,3 @@ export function openVehicleModal() {
 export function closeVehicleModal() {
   document.getElementById("vehicle-modal")?.classList.add("hidden");
 }
-
