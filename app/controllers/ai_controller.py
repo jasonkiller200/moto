@@ -9,6 +9,9 @@ import logging
 import os
 import shutil
 import subprocess
+import threading
+import time
+import uuid
 from typing import Any
 
 from config import BASE_DIR
@@ -17,8 +20,25 @@ from ..models import PartModel, RecordModel, VehicleModel, get_setting, set_sett
 logger = logging.getLogger("moto_garage.ai")
 
 AI_SESSIONS_DIR = os.path.join(BASE_DIR, ".ai_sessions")
+EMPTY_CLI_WS_DIR = os.path.join(AI_SESSIONS_DIR, "empty_ws")
 DEFAULT_AGY_MODEL = "gemini-3.8-flash"
 AGY_CLI_DEFAULT_PATH = os.path.expanduser(r"~\.gemini\bin\agy.exe")
+
+# 確保在 Windows 下所有透過 subprocess.Popen 啟動的子程序（含 SDK 內部的 localharness.exe 與 agy.exe）
+# 皆預設附帶 CREATE_NO_WINDOW，徹底消除背景服務下彈出黑色視窗的問題。
+if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+    _orig_popen_init = subprocess.Popen.__init__
+    if not getattr(subprocess.Popen.__init__, "_no_window_patched", False):
+        def _silent_popen_init(self, *args, **kwargs):
+            kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
+            _orig_popen_init(self, *args, **kwargs)
+
+        _silent_popen_init._no_window_patched = True  # type: ignore[attr-defined]
+        subprocess.Popen.__init__ = _silent_popen_init  # type: ignore[method-assign]
+
+# 非同步背景任務佇列（解決手機區網瀏覽器因長連線逾時或螢幕休眠導致 fetch 中斷的問題）
+_JOBS_LOCK = threading.Lock()
+_CHAT_JOBS: dict[str, dict[str, Any]] = {}
 
 
 # =============================================================================
@@ -252,7 +272,6 @@ class AiController:
     ) -> dict[str, Any]:
         if api_key is not None:
             cleaned = api_key.strip()
-            # 若前端傳入非遮罩字串則更新（空字串代表清除）
             if "..." not in cleaned:
                 set_setting("gemini_api_key", cleaned)
         if engine_mode in ("sdk", "cli"):
@@ -368,6 +387,7 @@ class AiController:
         )
 
         os.makedirs(AI_SESSIONS_DIR, exist_ok=True)
+        os.makedirs(EMPTY_CLI_WS_DIR, exist_ok=True)
         system_instructions = cls.build_system_instructions(vehicle_id)
 
         config_kwargs: dict[str, Any] = {
@@ -376,12 +396,16 @@ class AiController:
             "system_instructions": system_instructions,
             "tools": GARAGE_TOOLS,
             "save_dir": AI_SESSIONS_DIR,
-            "workspaces": [BASE_DIR],
+            "workspaces": [EMPTY_CLI_WS_DIR],
             "capabilities": CapabilitiesConfig(
                 disabled_tools=[
                     BuiltinTools.CREATE_FILE,
                     BuiltinTools.EDIT_FILE,
                     BuiltinTools.RUN_COMMAND,
+                    BuiltinTools.FIND_FILE,
+                    BuiltinTools.LIST_DIR,
+                    BuiltinTools.SEARCH_DIR,
+                    BuiltinTools.VIEW_FILE,
                 ],
                 enable_subagents=False,
             ),
@@ -424,18 +448,23 @@ class AiController:
         vehicle_id: int | None,
         model_name: str,
     ) -> dict[str, Any]:
-        """當使用者選擇 CLI OAuth 模式或尚未設定 GEMINI_API_KEY 時，透過本機已登入的 agy.exe 執行。"""
+        """當使用者選擇 CLI OAuth 模式或尚未設定 GEMINI_API_KEY 時，透過本機已登入的 agy.exe 執行。
+        優化重點：
+        1. 於空白工作目錄 (EMPTY_CLI_WS_DIR) 執行，避免 agy.exe 掃描專案程式碼耗費 40~50 秒。
+        2. 加上 `--effort low` 與 `CREATE_NO_WINDOW`，回應速度提升至 ~10 秒且完全不彈出黑視窗。
+        """
         cli_path = cls._find_agy_cli()
         if not cli_path:
             raise RuntimeError(
                 "尚未設定 GEMINI_API_KEY，且找不到本機 agy.exe。請點擊右上角「⚙️ 引擎設定」輸入 Gemini API Key。"
             )
 
+        os.makedirs(EMPTY_CLI_WS_DIR, exist_ok=True)
         system_prompt = cls.build_system_instructions(vehicle_id)
         full_prompt = (
             f"{system_prompt}\n\n"
             f"=== 使用者提問 ===\n{message}\n\n"
-            "請直接以繁體中文專業回覆使用者（不需修改任何專案檔案）："
+            "請直接根據上方車庫即時資料庫快照，以繁體中文專業回覆使用者（不需搜尋或讀取任何磁碟檔案）："
         )
 
         cmd = [
@@ -445,17 +474,22 @@ class AiController:
             "--output-format",
             "text",
             "--disable-slash-commands",
+            "--effort",
+            "low",
         ]
 
-        proc = subprocess.run(
-            cmd,
-            cwd=BASE_DIR,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
+        run_kwargs: dict[str, Any] = {
+            "cwd": EMPTY_CLI_WS_DIR,
+            "capture_output": True,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "timeout": 120,
+        }
+        if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+            run_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+        proc = subprocess.run(cmd, **run_kwargs)
 
         if proc.returncode != 0:
             err_msg = (proc.stderr or proc.stdout or "").strip()
@@ -503,7 +537,7 @@ class AiController:
                 logger.exception("google-antigravity SDK 執行發生例外")
                 raise RuntimeError(f"Antigravity SDK 執行失敗：{exc}") from exc
 
-        # 若使用者選了 SDK 模式但尚未設定 API Key，且本機有已登入 OAuth 的 agy.exe，自動無縫降級或提示
+        # 若使用者選了 SDK 模式但尚未設定 API Key，且本機有已登入 OAuth 的 agy.exe，自動無縫降級
         if engine_mode == "cli" or (not api_key and cls._find_agy_cli()):
             try:
                 res = cls._run_cli_fallback(
@@ -528,3 +562,61 @@ class AiController:
             "即可啟用方案 B (google-antigravity Python SDK)。"
         )
 
+    @classmethod
+    def start_async_chat(
+        cls,
+        message: str,
+        vehicle_id: int | None = None,
+        conversation_id: str | None = None,
+    ) -> str:
+        """啟動背景非同步 AI 診斷任務，立即回傳 job_id 供手機/桌機輪詢（徹底解決手機區網長連線逾時斷線問題）。"""
+        user_msg = (message or "").strip()
+        if not user_msg:
+            raise ValueError("請輸入要詢問 AI 技師的問題內容。")
+
+        job_id = uuid.uuid4().hex
+        now = time.time()
+
+        with _JOBS_LOCK:
+            # 清理超過 15 分鐘的舊任務
+            expired = [k for k, v in _CHAT_JOBS.items() if now - v.get("created_at", now) > 900]
+            for k in expired:
+                _CHAT_JOBS.pop(k, None)
+
+            _CHAT_JOBS[job_id] = {
+                "job_id": job_id,
+                "status": "running",
+                "created_at": now,
+                "result": None,
+                "error": None,
+            }
+
+        def _worker():
+            try:
+                res = cls.chat(
+                    message=user_msg,
+                    vehicle_id=vehicle_id,
+                    conversation_id=conversation_id,
+                )
+                with _JOBS_LOCK:
+                    if job_id in _CHAT_JOBS:
+                        _CHAT_JOBS[job_id]["status"] = "done"
+                        _CHAT_JOBS[job_id]["result"] = res
+            except Exception as exc:
+                logger.exception("AI 背景診斷任務失敗 (job_id=%s)", job_id)
+                with _JOBS_LOCK:
+                    if job_id in _CHAT_JOBS:
+                        _CHAT_JOBS[job_id]["status"] = "error"
+                        _CHAT_JOBS[job_id]["error"] = str(exc)
+
+        t = threading.Thread(target=_worker, daemon=True)
+        t.start()
+        return job_id
+
+    @classmethod
+    def get_job_status(cls, job_id: str) -> dict[str, Any] | None:
+        with _JOBS_LOCK:
+            job = _CHAT_JOBS.get(job_id)
+            if not job:
+                return None
+            return dict(job)

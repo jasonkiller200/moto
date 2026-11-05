@@ -106,5 +106,17 @@ export const api = {
       body: JSON.stringify(payload),
     });
   },
+
+  startAiChatAsync(payload) {
+    return requestJson("/api/ai/chat/async", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getAiChatJobStatus(jobId) {
+    return requestJson(`/api/ai/chat/job/${encodeURIComponent(jobId)}`);
+  },
 };
 

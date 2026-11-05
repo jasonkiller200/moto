@@ -254,6 +254,46 @@ function renderMessages() {
   container.scrollTop = container.scrollHeight;
 }
 
+async function waitForJobResult(jobId) {
+  const maxWaitMs = 150 * 1000;
+  const startMs = Date.now();
+  let transientErrors = 0;
+
+  while (Date.now() - startMs < maxWaitMs) {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    try {
+      const job = await api.getAiChatJobStatus(jobId);
+      transientErrors = 0;
+      if (job.status === "done" && job.result) {
+        return job.result;
+      }
+      if (job.status === "error") {
+        throw new Error(job.error || "AI 引擎執行失敗");
+      }
+    } catch (err) {
+      // 若為確定性的後端任務錯誤，直接拋出
+      if (jobIsFatalError(err)) {
+        throw err;
+      }
+      // 手機螢幕短暫休眠或 Wi-Fi 瞬斷時允許自動重試最多 5 次
+      transientErrors += 1;
+      if (transientErrors > 5) {
+        throw err;
+      }
+    }
+  }
+  throw new Error("AI 技師回應逾時，請稍後再試。");
+}
+
+function jobIsFatalError(err) {
+  const msg = String(err?.message || "");
+  return (
+    !msg.includes("Failed to fetch") &&
+    !msg.includes("Load failed") &&
+    !msg.includes("NetworkError")
+  );
+}
+
 async function sendPrompt(promptText) {
   const text = (promptText || "").trim();
   if (!text || isSending) return;
@@ -274,11 +314,13 @@ async function sendPrompt(promptText) {
   renderMessages();
 
   try {
-    const res = await api.sendAiChat({
+    const startRes = await api.startAiChatAsync({
       vehicle_id: vehicle ? vehicle.id : null,
       message: text,
       conversation_id: thread.conversationId,
     });
+
+    const res = await waitForJobResult(startRes.job_id);
 
     if (res.conversation_id) {
       thread.conversationId = res.conversation_id;

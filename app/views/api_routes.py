@@ -338,3 +338,35 @@ def ai_chat():
         return jsonify({"error": str(e)}), 500
 
 
+@api_bp.route("/ai/chat/async", methods=["POST"])
+def ai_chat_async():
+    """非同步啟動 AI 診斷背景任務，立即回傳 job_id（避免區網手機瀏覽器因長連線逾時中斷）。"""
+    payload = request.get_json(silent=True) or {}
+    message = payload.get("message", "")
+    vehicle_id = payload.get("vehicle_id")
+    conversation_id = payload.get("conversation_id")
+
+    try:
+        vid = int(vehicle_id) if vehicle_id is not None and str(vehicle_id).strip() != "" else None
+        job_id = AiController.start_async_chat(
+            message=message,
+            vehicle_id=vid,
+            conversation_id=conversation_id,
+        )
+        return jsonify({"job_id": job_id, "status": "running"}), 202
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@api_bp.route("/ai/chat/job/<string:job_id>", methods=["GET"])
+def ai_chat_job_status(job_id: str):
+    """輪詢非同步 AI 診斷任務進度與結果。"""
+    job = AiController.get_job_status(job_id)
+    if not job:
+        return jsonify({"error": "找不到該筆 AI 診斷任務或已過期"}), 404
+    return jsonify(job)
+
+
+

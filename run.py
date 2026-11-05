@@ -5,7 +5,20 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 import socket
+import subprocess
 import sys
+
+# 在 Windows 背景服務 (pythonw.exe) 下，強制所有 subprocess.Popen 預設帶入 CREATE_NO_WINDOW，
+# 徹底防止 google-antigravity SDK (localharness.exe) 或 agy.exe 每次問答時彈出黑色 cmd 視窗。
+if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+    _orig_popen_init = subprocess.Popen.__init__
+
+    def _silent_popen_init(self, *args, **kwargs):
+        kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
+        _orig_popen_init(self, *args, **kwargs)
+
+    subprocess.Popen.__init__ = _silent_popen_init
+
 
 from app import create_app
 from config import BASE_DIR
