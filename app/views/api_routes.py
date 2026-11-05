@@ -316,20 +316,80 @@ def update_ai_config():
     })
 
 
+@api_bp.route("/vehicles/<int:vehicle_id>/ai/sessions", methods=["GET"])
+def list_ai_sessions(vehicle_id: int):
+    """取得指定車輛的所有 AI 對話串清單。"""
+    vehicle = VehicleModel.get(vehicle_id)
+    if not vehicle:
+        return jsonify({"error": "找不到該車輛"}), 404
+    sessions = AiController.list_sessions(vehicle_id)
+    return jsonify({"sessions": sessions})
+
+
+@api_bp.route("/vehicles/<int:vehicle_id>/ai/sessions", methods=["POST"])
+def create_ai_session(vehicle_id: int):
+    """為指定車輛建立一個新的 AI 對話串。"""
+    vehicle = VehicleModel.get(vehicle_id)
+    if not vehicle:
+        return jsonify({"error": "找不到該車輛"}), 404
+    payload = request.get_json(silent=True) or {}
+    title = payload.get("title") or "新對話"
+    session = AiController.create_session(vehicle_id, title=title)
+    return jsonify({"session": session}), 201
+
+
+@api_bp.route("/ai/sessions/<int:session_id>", methods=["GET"])
+def get_ai_session_detail(session_id: int):
+    """取得單一對話串的完整歷史訊息。"""
+    detail = AiController.get_session_detail(session_id)
+    if not detail:
+        return jsonify({"error": "找不到該筆對話紀錄"}), 404
+    return jsonify({"session": detail})
+
+
+@api_bp.route("/ai/sessions/<int:session_id>", methods=["DELETE"])
+def delete_ai_session(session_id: int):
+    """刪除單一 AI 對話串及其訊息。"""
+    ok = AiController.delete_session(session_id)
+    if not ok:
+        return jsonify({"error": "找不到該筆對話紀錄"}), 404
+    return jsonify({"message": "🗑 已刪除該筆 AI 對話紀錄"})
+
+
+def _parse_ai_chat_request():
+    """同時支援 multipart/form-data（含圖片/文件上傳）與 application/json 請求。"""
+    if request.content_type and "multipart/form-data" in request.content_type.lower():
+        form = request.form
+        message = form.get("message", "")
+        vehicle_id = form.get("vehicle_id")
+        conversation_id = form.get("conversation_id") or None
+        session_id = form.get("session_id")
+        files = request.files.getlist("attachments")
+    else:
+        payload = request.get_json(silent=True) or {}
+        message = payload.get("message", "")
+        vehicle_id = payload.get("vehicle_id")
+        conversation_id = payload.get("conversation_id") or None
+        session_id = payload.get("session_id")
+        files = []
+
+    vid = int(vehicle_id) if vehicle_id is not None and str(vehicle_id).strip() not in ("", "null", "undefined") else None
+    sid = int(session_id) if session_id is not None and str(session_id).strip() not in ("", "null", "undefined") else None
+    attachments = AiController.save_uploaded_attachments(files) if files else []
+    return message, vid, conversation_id, sid, attachments
+
+
 @api_bp.route("/ai/chat", methods=["POST"])
 def ai_chat():
-    """執行 AI 汽機車維修助手對話（自動帶入指定車輛上下文並支援 Function Calling）。"""
-    payload = request.get_json(silent=True) or {}
-    message = payload.get("message", "")
-    vehicle_id = payload.get("vehicle_id")
-    conversation_id = payload.get("conversation_id")
-
+    """執行 AI 汽機車維修助手對話（支援文字 + 圖片/文件多模態辨識與 Function Calling）。"""
     try:
-        vid = int(vehicle_id) if vehicle_id is not None and str(vehicle_id).strip() != "" else None
+        message, vid, conversation_id, sid, attachments = _parse_ai_chat_request()
         result = AiController.chat(
             message=message,
             vehicle_id=vid,
             conversation_id=conversation_id,
+            session_id=sid,
+            attachments=attachments,
         )
         return jsonify(result)
     except ValueError as e:
@@ -340,20 +400,17 @@ def ai_chat():
 
 @api_bp.route("/ai/chat/async", methods=["POST"])
 def ai_chat_async():
-    """非同步啟動 AI 診斷背景任務，立即回傳 job_id（避免區網手機瀏覽器因長連線逾時中斷）。"""
-    payload = request.get_json(silent=True) or {}
-    message = payload.get("message", "")
-    vehicle_id = payload.get("vehicle_id")
-    conversation_id = payload.get("conversation_id")
-
+    """非同步啟動 AI 診斷背景任務（支援文字 + 圖片/文件上傳），立即回傳 job_id 與 session_id。"""
     try:
-        vid = int(vehicle_id) if vehicle_id is not None and str(vehicle_id).strip() != "" else None
-        job_id = AiController.start_async_chat(
+        message, vid, conversation_id, sid, attachments = _parse_ai_chat_request()
+        job_info = AiController.start_async_chat(
             message=message,
             vehicle_id=vid,
             conversation_id=conversation_id,
+            session_id=sid,
+            attachments=attachments,
         )
-        return jsonify({"job_id": job_id, "status": "running"}), 202
+        return jsonify(job_info), 202
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     except Exception as e:

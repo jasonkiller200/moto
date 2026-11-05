@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>雲端智慧黑手車庫｜家庭多車保養與原廠零件管理</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/css/style.css?v=6" />
+  <link rel="stylesheet" href="/static/css/style.css?v=9" />
 </head>
 <body>
   <!-- 頂部導覽列 -->
@@ -531,10 +531,25 @@
           <button type="button" id="btn-toggle-ai-settings" class="btn btn-xs btn-ghost" title="引擎與 API Key 設定">
             ⚙️ 引擎設定
           </button>
-          <button type="button" id="btn-clear-ai-chat" class="btn btn-xs btn-ghost" title="清除並開啟新對話">
-            🧹 新對話
+          <button type="button" id="btn-clear-ai-chat" class="btn btn-xs btn-ghost" title="開啟新對話（既有對話會自動保留於下方選單）">
+            ➕ 新對話
           </button>
           <button type="button" id="btn-close-ai-drawer" class="modal-close" aria-label="關閉">✕</button>
+        </div>
+      </div>
+
+      <!-- 歷史對話紀錄切換與管理列 -->
+      <div class="ai-session-bar">
+        <div class="ai-session-select-wrap">
+          <label for="ai-session-select" class="ai-session-label">💬 對話紀錄：</label>
+          <select id="ai-session-select" class="form-control form-control-sm ai-session-select" aria-label="切換歷史對話紀錄">
+            <option value="">✨ 新對話（尚未提問）</option>
+          </select>
+        </div>
+        <div class="ai-session-actions">
+          <button type="button" id="btn-delete-ai-session" class="btn btn-xs btn-danger-outline hidden" title="刪除此筆對話紀錄">
+            🗑 刪除
+          </button>
         </div>
       </div>
 
@@ -590,18 +605,34 @@
         <button type="button" class="ai-quick-chip" data-ai-quick="cost_analysis">
           💰 歷史花費與養車分析
         </button>
+        <button type="button" id="btn-ai-quick-upload" class="ai-quick-chip ai-quick-chip-vision">
+          📷 拍工單/零件/文件 AI 辨識
+        </button>
       </div>
 
       <!-- 對話訊息區 -->
       <div id="ai-chat-messages" class="ai-chat-messages"></div>
 
-      <!-- 底部輸入框 -->
+      <!-- 待發送圖片 / 文件預覽區 -->
+      <div id="ai-staged-attachments" class="ai-staged-attachments hidden"></div>
+
+      <!-- 底部輸入框（支援上傳圖片/文件與直接 Ctrl+V 貼上截圖） -->
       <form id="ai-chat-form" class="ai-chat-input-bar">
+        <label for="ai-file-input" class="ai-attach-btn" title="上傳圖片 (工單/料號/車況) 或文件 (PDF/CSV/TXT)">
+          <input
+            type="file"
+            id="ai-file-input"
+            accept="image/jpeg,image/png,image/webp,image/bmp,application/pdf,.txt,.csv,.json,.md"
+            multiple
+            hidden
+          />
+          <span>📎</span>
+        </label>
         <textarea
           id="ai-chat-input"
           class="ai-chat-textarea"
           rows="2"
-          placeholder="詢問 AI 黑手技師（例：這台車下次該換什麼？怠速不穩怎麼查？幫我比對車庫所有車的保養狀況...）"
+          placeholder="詢問 AI 技師，或點左側 📎 上傳工單收據/零件照片/PDF手冊（亦可直接 Ctrl+V 貼上截圖）..."
         ></textarea>
         <button type="submit" id="btn-ai-send" class="btn btn-primary ai-send-btn">
           發送 ➤
@@ -614,6 +645,6 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- 模組化 ES6 JavaScript 入口 -->
-  <script type="module" src="/static/js/main.js?v=7"></script>
+  <script type="module" src="/static/js/main.js?v=9"></script>
 </body>
 </html>

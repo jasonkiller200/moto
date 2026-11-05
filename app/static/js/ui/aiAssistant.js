@@ -1,14 +1,19 @@
 /**
  * AI 汽機車維修助手 UI 模組 (aiAssistant.js)
- * 串接後端方案 B (google-antigravity Python SDK + 車庫資料庫工具呼叫)
+ * 串接後端方案 B (google-antigravity Python SDK + 車庫資料庫工具呼叫 + 多模態圖片/文件辨識 + SQLite 對話紀錄持久化)
  */
 
 import { api } from "../api.js";
 import { state, getActiveVehicle } from "../state.js";
 import { escapeHtml, showToast } from "./toast.js";
+import { openLightbox } from "./lightbox.js";
 
-// 依車輛 ID 保存對話紀錄與 SDK conversation_id，切換車輛時自動切換對應對話串
-const chatThreadsByVehicle = new Map();
+// 依車輛 ID 保存「對話清單 (sessions)」、「當前選中的 sessionId」與「當前顯示的訊息陣列」
+const vehicleChatState = new Map();
+
+// 待發送的圖片 / 文件暫存陣列 (File objects)
+let stagedFiles = [];
+
 let aiConfig = {
   has_api_key: false,
   masked_api_key: "",
@@ -30,15 +35,87 @@ const QUICK_PROMPTS = {
     "請幫我分析這台車的歷史保養花費結構：統計總花費、平均每次保養金額、花費最高的項目，以及未來一年的養車預算與省錢 DIY 保養建議。",
 };
 
-function getThread(vehicleId) {
+function getVehicleState(vehicleId) {
   const key = Number(vehicleId || 0);
-  if (!chatThreadsByVehicle.has(key)) {
-    chatThreadsByVehicle.set(key, {
+  if (!vehicleChatState.has(key)) {
+    vehicleChatState.set(key, {
+      sessions: [],
+      activeSessionId: null,
       conversationId: null,
       messages: [],
+      loadedOnce: false,
     });
   }
-  return chatThreadsByVehicle.get(key);
+  return vehicleChatState.get(key);
+}
+
+function isImageFile(fileOrName) {
+  const name = typeof fileOrName === "string" ? fileOrName : fileOrName?.name || "";
+  const type = typeof fileOrName === "object" ? fileOrName?.type || "" : "";
+  if (type.startsWith("image/")) return true;
+  return /\.(jpe?g|png|webp|bmp)$/i.test(name);
+}
+
+/**
+ * 渲染待發送的圖片 / 文件暫存區
+ */
+function renderStagedAttachments() {
+  const wrap = document.getElementById("ai-staged-attachments");
+  if (!wrap) return;
+
+  if (!stagedFiles.length) {
+    wrap.innerHTML = "";
+    wrap.classList.add("hidden");
+    return;
+  }
+
+  wrap.classList.remove("hidden");
+  wrap.innerHTML = stagedFiles
+    .map((file, idx) => {
+      const isImg = isImageFile(file);
+      if (isImg) {
+        const blobUrl = URL.createObjectURL(file);
+        return `
+          <div class="ai-staged-item ai-staged-img-item" title="${escapeHtml(file.name)}">
+            <img src="${blobUrl}" alt="${escapeHtml(file.name)}" />
+            <span class="ai-staged-name">${escapeHtml(file.name)}</span>
+            <button type="button" class="ai-staged-remove" data-remove-idx="${idx}" aria-label="移除">✕</button>
+          </div>
+        `;
+      }
+      return `
+        <div class="ai-staged-item ai-staged-doc-item" title="${escapeHtml(file.name)}">
+          <span class="ai-staged-doc-icon">📄</span>
+          <span class="ai-staged-name">${escapeHtml(file.name)}</span>
+          <button type="button" class="ai-staged-remove" data-remove-idx="${idx}" aria-label="移除">✕</button>
+        </div>
+      `;
+    })
+    .join("");
+
+  wrap.querySelectorAll("[data-remove-idx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.getAttribute("data-remove-idx"));
+      stagedFiles.splice(idx, 1);
+      renderStagedAttachments();
+    });
+  });
+}
+
+function addFilesToStaging(fileList) {
+  const incoming = Array.from(fileList || []);
+  if (!incoming.length) return;
+
+  for (const f of incoming) {
+    stagedFiles.push(f);
+  }
+  renderStagedAttachments();
+
+  const inputEl = document.getElementById("ai-chat-input");
+  if (inputEl && !inputEl.value.trim()) {
+    inputEl.placeholder = "已附加檔案！可直接按「發送 ➤」由 AI 自動辨識，或補充想詢問的重點...";
+  }
+  inputEl?.focus();
 }
 
 /**
@@ -82,7 +159,6 @@ function renderMarkdown(rawText) {
   for (let i = 0; i < lines.length; i++) {
     const trimmed = lines[i].trim();
     if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
-      // 略過 |---|---| 分隔列
       if (/^\|[\s\-:|]+\|$/.test(trimmed)) {
         inTable = true;
         continue;
@@ -120,8 +196,17 @@ function renderMarkdown(rawText) {
 
 function formatInline(str) {
   return str
+    .replace(/&lt;br\s*\/?&gt;/gi, "<br />")
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>")
     .replace(/`([^`]+)`/g, `<code class="ai-inline-code">$1</code>`);
+}
+
+function formatShortTime(tsStr) {
+  if (!tsStr) return "";
+  const m = String(tsStr).match(/^\d{4}-(\d{2})-(\d{2})\s+(\d{2}:\d{2})/);
+  if (m) return `${m[1]}/${m[2]} ${m[3]}`;
+  return tsStr;
 }
 
 function renderEngineStatusBadge() {
@@ -152,13 +237,94 @@ function renderEngineStatusBadge() {
   }
 }
 
-export function syncAiAssistantVehicleHeader() {
+function renderSessionSelector() {
+  const selectEl = document.getElementById("ai-session-select");
+  const delBtn = document.getElementById("btn-delete-ai-session");
+  if (!selectEl) return;
+
+  const vehicle = getActiveVehicle();
+  const vState = getVehicleState(vehicle?.id);
+  const sessions = vState.sessions || [];
+
+  const optionsHtml = [
+    `<option value="" ${!vState.activeSessionId ? "selected" : ""}>✨ 新對話（點擊下方問題或上傳圖片開始）</option>`,
+    ...sessions.map((s) => {
+      const selected = Number(s.id) === Number(vState.activeSessionId) ? "selected" : "";
+      const timeTag = formatShortTime(s.updated_at);
+      const countTag = s.message_count ? ` (${s.message_count} 則)` : "";
+      return `<option value="${s.id}" ${selected}>[${escapeHtml(timeTag)}] ${escapeHtml(s.title)}${countTag}</option>`;
+    }),
+  ];
+
+  selectEl.innerHTML = optionsHtml.join("");
+
+  if (delBtn) {
+    delBtn.classList.toggle("hidden", !vState.activeSessionId);
+  }
+}
+
+async function loadSessionsForActiveVehicle(forceSelectSessionId = undefined) {
+  const vehicle = getActiveVehicle();
+  if (!vehicle) {
+    renderSessionSelector();
+    renderMessages();
+    return;
+  }
+
+  const vState = getVehicleState(vehicle.id);
+  try {
+    const res = await api.listAiSessions(vehicle.id);
+    vState.sessions = res.sessions || [];
+
+    if (forceSelectSessionId !== undefined) {
+      vState.activeSessionId = forceSelectSessionId;
+    } else if (!vState.loadedOnce) {
+      vState.activeSessionId = vState.sessions.length ? vState.sessions[0].id : null;
+      vState.loadedOnce = true;
+    } else if (
+      vState.activeSessionId &&
+      !vState.sessions.some((s) => Number(s.id) === Number(vState.activeSessionId))
+    ) {
+      vState.activeSessionId = vState.sessions.length ? vState.sessions[0].id : null;
+    }
+
+    if (vState.activeSessionId) {
+      await loadSessionMessages(vehicle.id, vState.activeSessionId);
+    } else {
+      vState.conversationId = null;
+      vState.messages = [];
+    }
+  } catch (_) {
+    // ignore transient error
+  }
+
+  renderSessionSelector();
+  renderMessages();
+}
+
+async function loadSessionMessages(vehicleId, sessionId) {
+  const vState = getVehicleState(vehicleId);
+  try {
+    const res = await api.getAiSessionDetail(sessionId);
+    if (res.session) {
+      vState.activeSessionId = res.session.id;
+      vState.conversationId = res.session.sdk_conversation_id || null;
+      vState.messages = res.session.messages || [];
+    }
+  } catch (err) {
+    showToast(err.message || "載入對話紀錄失敗", "error");
+  }
+}
+
+export async function syncAiAssistantVehicleHeader() {
   const vehicle = getActiveVehicle();
   const badge = document.getElementById("ai-vehicle-context-badge");
   if (!badge) return;
 
   if (!vehicle) {
     badge.textContent = "尚未選擇車輛";
+    renderSessionSelector();
+    renderMessages();
     return;
   }
   const icon = vehicle.type === "汽車" ? "🚗" : "🏍️";
@@ -166,7 +332,34 @@ export function syncAiAssistantVehicleHeader() {
   const odo = Number(state.stats?.latest_odometer || 0).toLocaleString();
   badge.textContent = `${icon} ${vehicle.name}${plate} · ${odo} km`;
 
-  renderMessages();
+  await loadSessionsForActiveVehicle();
+}
+
+function renderMessageAttachmentsHtml(attachments) {
+  if (!attachments || !attachments.length) return "";
+  const itemsHtml = attachments
+    .map((att) => {
+      const url = att.url || "";
+      const name = att.original_name || att.filename || "檔案";
+      if (att.is_image && url) {
+        return `
+          <div class="ai-msg-att-img-wrap" data-lightbox-url="${escapeHtml(url)}" data-lightbox-caption="${escapeHtml(name)}">
+            <img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" class="ai-msg-att-img" />
+            <span class="ai-msg-att-img-label">🔍 ${escapeHtml(name)}</span>
+          </div>
+        `;
+      }
+      const hrefAttr = url ? `href="${escapeHtml(url)}" target="_blank" rel="noopener"` : "";
+      return `
+        <a ${hrefAttr} class="ai-msg-att-doc">
+          <span>📄</span>
+          <span>${escapeHtml(name)}</span>
+        </a>
+      `;
+    })
+    .join("");
+
+  return `<div class="ai-msg-attachments">${itemsHtml}</div>`;
 }
 
 function renderMessages() {
@@ -174,13 +367,18 @@ function renderMessages() {
   if (!container) return;
 
   const vehicle = getActiveVehicle();
-  const thread = getThread(vehicle?.id);
+  const vState = getVehicleState(vehicle?.id);
 
-  if (!thread.messages.length) {
+  if (!vState.messages.length && !isSending) {
     const vName = vehicle ? escapeHtml(vehicle.name) : "您的愛車";
     const odo = Number(state.stats?.latest_odometer || 0).toLocaleString();
     const recCount = Number(state.stats?.total_records || 0);
     const partCount = Number(state.stats?.total_parts || 0);
+    const savedCount = (vState.sessions || []).length;
+    const savedHint =
+      savedCount > 0
+        ? `<div class="ai-saved-sessions-hint">📂 本車已有 <strong>${savedCount} 筆</strong>歷史對話紀錄，可隨時由上方「💬 對話紀錄」下拉選單切換調閱！</div>`
+        : "";
 
     container.innerHTML = `
       <div class="ai-welcome-card">
@@ -195,20 +393,25 @@ function renderMessages() {
           <span class="ai-ctx-pill">📋 歷史保養：${recCount} 筆</span>
           <span class="ai-ctx-pill">🔩 原廠零件庫：${partCount} 項</span>
         </div>
+        ${savedHint}
         <p class="ai-welcome-sub">
-          您可以直接點選下方<strong>「一鍵快捷診斷」</strong>，或輸入任何問題（例如：<em>「上次換齒輪油跟火星塞是什麼時候？」、「起步抖動可能是什麼原因？」、「幫我查全車隊誰最久沒換機油」</em>）！
+          您可以點選<strong>「一鍵快捷診斷」</strong>、點擊左下角 <strong>📎 上傳維修工單 / 零件料號照片 / 車況相片 / PDF 手冊</strong>（或直接 <code>Ctrl+V</code> 貼上截圖）讓我幫您辨識分析！
         </p>
       </div>
     `;
     return;
   }
 
-  container.innerHTML = thread.messages
+  container.innerHTML = vState.messages
     .map((m) => {
       if (m.role === "user") {
+        const attsHtml = renderMessageAttachmentsHtml(m.attachments);
         return `
           <div class="ai-msg ai-msg-user">
-            <div class="ai-msg-bubble">${escapeHtml(m.content)}</div>
+            <div class="ai-msg-bubble">
+              ${attsHtml}
+              <div>${escapeHtml(m.content)}</div>
+            </div>
           </div>
         `;
       }
@@ -220,8 +423,9 @@ function renderMessages() {
             </div>`
           : "";
 
+      const timeStr = m.created_at ? `${formatShortTime(m.created_at)} · ` : "";
       const engineTag = m.engine_label
-        ? `<span class="ai-msg-meta">${escapeHtml(m.engine_label)}</span>`
+        ? `<span class="ai-msg-meta">${escapeHtml(timeStr + m.engine_label)}</span>`
         : "";
 
       return `
@@ -244,12 +448,21 @@ function renderMessages() {
         <div class="ai-msg-content-wrap">
           <div class="ai-msg-bubble ai-thinking-bubble">
             <span class="ai-dot"></span><span class="ai-dot"></span><span class="ai-dot"></span>
-            <span>AI 黑手技師正在調閱車庫保養履歷與診斷中...</span>
+            <span>AI 黑手技師正在辨識檔案與調閱車庫履歷診斷中...</span>
           </div>
         </div>
       </div>
     `;
   }
+
+  // 綁定點擊訊息中的圖片開啟全螢幕燈箱
+  container.querySelectorAll("[data-lightbox-url]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const url = el.getAttribute("data-lightbox-url");
+      const cap = el.getAttribute("data-lightbox-caption") || "AI 對話附加圖片";
+      if (url) openLightbox([url], 0, cap);
+    });
+  });
 
   container.scrollTop = container.scrollHeight;
 }
@@ -271,11 +484,9 @@ async function waitForJobResult(jobId) {
         throw new Error(job.error || "AI 引擎執行失敗");
       }
     } catch (err) {
-      // 若為確定性的後端任務錯誤，直接拋出
       if (jobIsFatalError(err)) {
         throw err;
       }
-      // 手機螢幕短暫休眠或 Wi-Fi 瞬斷時允許自動重試最多 5 次
       transientErrors += 1;
       if (transientErrors > 5) {
         throw err;
@@ -295,54 +506,93 @@ function jobIsFatalError(err) {
 }
 
 async function sendPrompt(promptText) {
-  const text = (promptText || "").trim();
-  if (!text || isSending) return;
+  const rawText = (promptText || "").trim();
+  const filesToSend = [...stagedFiles];
+
+  if ((!rawText && !filesToSend.length) || isSending) return;
+
+  const displayText =
+    rawText ||
+    "請幫我仔細辨識並分析上傳的圖片／文件內容（擷取關鍵資訊、規格料號或車況診斷建議）。";
 
   const vehicle = getActiveVehicle();
-  const thread = getThread(vehicle?.id);
+  const vState = getVehicleState(vehicle?.id);
   const inputEl = document.getElementById("ai-chat-input");
   const sendBtn = document.getElementById("btn-ai-send");
+  const fileInputEl = document.getElementById("ai-file-input");
 
-  thread.messages.push({
+  // 建立樂觀預覽附件
+  const optimisticAttachments = filesToSend.map((f) => ({
+    original_name: f.name,
+    is_image: isImageFile(f),
+    url: isImageFile(f) ? URL.createObjectURL(f) : "",
+  }));
+
+  vState.messages.push({
     role: "user",
-    content: text,
+    content: displayText,
+    attachments: optimisticAttachments,
   });
 
-  if (inputEl) inputEl.value = "";
+  if (inputEl) {
+    inputEl.value = "";
+    inputEl.placeholder =
+      "詢問 AI 技師，或點左側 📎 上傳工單收據/零件照片/PDF手冊（亦可直接 Ctrl+V 貼上截圖）...";
+  }
+  stagedFiles = [];
+  if (fileInputEl) fileInputEl.value = "";
+  renderStagedAttachments();
+
   isSending = true;
   if (sendBtn) sendBtn.disabled = true;
   renderMessages();
 
   try {
-    const startRes = await api.startAiChatAsync({
-      vehicle_id: vehicle ? vehicle.id : null,
-      message: text,
-      conversation_id: thread.conversationId,
-    });
+    let requestBody;
+    if (filesToSend.length > 0) {
+      const fd = new FormData();
+      fd.append("message", rawText);
+      if (vehicle?.id != null) fd.append("vehicle_id", String(vehicle.id));
+      if (vState.activeSessionId != null) fd.append("session_id", String(vState.activeSessionId));
+      if (vState.conversationId) fd.append("conversation_id", vState.conversationId);
+      filesToSend.forEach((f) => fd.append("attachments", f));
+      requestBody = fd;
+    } else {
+      requestBody = {
+        vehicle_id: vehicle ? vehicle.id : null,
+        session_id: vState.activeSessionId,
+        message: rawText,
+        conversation_id: vState.conversationId,
+      };
+    }
+
+    const startRes = await api.startAiChatAsync(requestBody);
+
+    if (startRes.session_id) {
+      vState.activeSessionId = startRes.session_id;
+    }
 
     const res = await waitForJobResult(startRes.job_id);
 
+    if (res.session_id) {
+      vState.activeSessionId = res.session_id;
+    }
     if (res.conversation_id) {
-      thread.conversationId = res.conversation_id;
+      vState.conversationId = res.conversation_id;
     }
 
-    thread.messages.push({
-      role: "assistant",
-      content: res.reply || "(AI 未回傳文字內容)",
-      tool_calls: res.tool_calls || [],
-      engine_label: res.engine_label || "",
-    });
+    await loadSessionsForActiveVehicle(vState.activeSessionId);
   } catch (err) {
-    thread.messages.push({
+    vState.messages.push({
       role: "assistant",
       content: `⚠️ **執行發生錯誤**：${err.message || "無法連線至 AI 引擎"}`,
       tool_calls: [],
       engine_label: "系統提示",
     });
-    // 若是因為尚未設定 API Key，自動展開設定面板方便使用者填寫
     if (String(err.message || "").includes("API Key") || String(err.message || "").includes("GEMINI_API_KEY")) {
       document.getElementById("ai-settings-panel")?.classList.remove("hidden");
     }
+    await loadSessionsForActiveVehicle(vState.activeSessionId);
   } finally {
     isSending = false;
     if (sendBtn) sendBtn.disabled = false;
@@ -355,7 +605,7 @@ export async function openAiDrawer() {
   const backdrop = document.getElementById("ai-drawer-backdrop");
   if (!backdrop) return;
   backdrop.classList.remove("hidden");
-  syncAiAssistantVehicleHeader();
+  await syncAiAssistantVehicleHeader();
 
   try {
     aiConfig = await api.getAiConfig();
@@ -404,15 +654,63 @@ export function initAiAssistant() {
     document.getElementById("ai-settings-panel")?.classList.toggle("hidden");
   });
 
-  // 清除當前車輛對話
+  // 開啟新對話（舊對話完整保留於選單中）
   document.getElementById("btn-clear-ai-chat")?.addEventListener("click", () => {
     const vehicle = getActiveVehicle();
-    chatThreadsByVehicle.set(Number(vehicle?.id || 0), {
-      conversationId: null,
-      messages: [],
-    });
+    const vState = getVehicleState(vehicle?.id);
+    vState.activeSessionId = null;
+    vState.conversationId = null;
+    vState.messages = [];
+    stagedFiles = [];
+    renderStagedAttachments();
+    renderSessionSelector();
     renderMessages();
-    showToast("🧹 已開啟全新 AI 維修諮詢對話", "success");
+    showToast("✨ 已切換至新對話（歷史對話仍保留於下拉選單中）", "success");
+  });
+
+  // 下拉選單切換歷史對話紀錄
+  document.getElementById("ai-session-select")?.addEventListener("change", async (e) => {
+    const vehicle = getActiveVehicle();
+    if (!vehicle) return;
+    const vState = getVehicleState(vehicle.id);
+    const val = e.target.value;
+
+    if (!val) {
+      vState.activeSessionId = null;
+      vState.conversationId = null;
+      vState.messages = [];
+      renderSessionSelector();
+      renderMessages();
+      return;
+    }
+
+    const sid = Number(val);
+    await loadSessionMessages(vehicle.id, sid);
+    renderSessionSelector();
+    renderMessages();
+  });
+
+  // 刪除當前選中的歷史對話紀錄
+  document.getElementById("btn-delete-ai-session")?.addEventListener("click", async () => {
+    const vehicle = getActiveVehicle();
+    if (!vehicle) return;
+    const vState = getVehicleState(vehicle.id);
+    if (!vState.activeSessionId) return;
+
+    if (!window.confirm("確定要永久刪除這筆 AI 對話紀錄嗎？")) {
+      return;
+    }
+
+    try {
+      const res = await api.deleteAiSession(vState.activeSessionId);
+      vState.activeSessionId = null;
+      vState.conversationId = null;
+      vState.messages = [];
+      await loadSessionsForActiveVehicle();
+      showToast(res.message || "🗑 已刪除該筆對話紀錄", "success");
+    } catch (err) {
+      showToast(err.message || "刪除對話紀錄失敗", "error");
+    }
   });
 
   // 儲存引擎與 API Key 設定
@@ -451,19 +749,39 @@ export function initAiAssistant() {
     });
   });
 
+  // 點擊「📷 拍工單/零件/文件 AI 辨識」快捷鈕直接觸發檔案選取器
+  const fileInputEl = document.getElementById("ai-file-input");
+  document.getElementById("btn-ai-quick-upload")?.addEventListener("click", () => {
+    fileInputEl?.click();
+  });
+
+  fileInputEl?.addEventListener("change", (e) => {
+    if (e.target.files?.length) {
+      addFilesToStaging(e.target.files);
+      e.target.value = "";
+    }
+  });
+
+  // 支援在輸入框直接 Ctrl+V 貼上剪貼簿圖片/截圖
+  document.getElementById("ai-chat-input")?.addEventListener("paste", (e) => {
+    const files = e.clipboardData?.files;
+    if (files && files.length > 0) {
+      addFilesToStaging(files);
+    }
+  });
+
   // 表單送出與 Enter 快捷送出
   document.getElementById("ai-chat-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     const inputEl = document.getElementById("ai-chat-input");
-    if (inputEl) sendPrompt(inputEl.value);
+    sendPrompt(inputEl ? inputEl.value : "");
   });
 
   document.getElementById("ai-chat-input")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       const inputEl = document.getElementById("ai-chat-input");
-      if (inputEl) sendPrompt(inputEl.value);
+      sendPrompt(inputEl ? inputEl.value : "");
     }
   });
 }
-

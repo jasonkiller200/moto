@@ -99,24 +99,58 @@ export const api = {
     });
   },
 
-  sendAiChat(payload) {
+  sendAiChat(payloadOrFormData) {
+    if (payloadOrFormData instanceof FormData) {
+      return requestJson("/api/ai/chat", {
+        method: "POST",
+        body: payloadOrFormData,
+      });
+    }
     return requestJson("/api/ai/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(payloadOrFormData),
     });
   },
 
-  startAiChatAsync(payload) {
+  startAiChatAsync(payloadOrFormData) {
+    if (payloadOrFormData instanceof FormData) {
+      return requestJson("/api/ai/chat/async", {
+        method: "POST",
+        body: payloadOrFormData,
+      });
+    }
     return requestJson("/api/ai/chat/async", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(payloadOrFormData),
     });
   },
 
   getAiChatJobStatus(jobId) {
     return requestJson(`/api/ai/chat/job/${encodeURIComponent(jobId)}`);
+  },
+
+  listAiSessions(vehicleId) {
+    return requestJson(`/api/vehicles/${vehicleId}/ai/sessions`);
+  },
+
+  createAiSession(vehicleId, title = "新對話") {
+    return requestJson(`/api/vehicles/${vehicleId}/ai/sessions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+  },
+
+  getAiSessionDetail(sessionId) {
+    return requestJson(`/api/ai/sessions/${sessionId}`);
+  },
+
+  deleteAiSession(sessionId) {
+    return requestJson(`/api/ai/sessions/${sessionId}`, {
+      method: "DELETE",
+    });
   },
 };
 

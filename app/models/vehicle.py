@@ -153,6 +153,11 @@ class VehicleModel:
     @staticmethod
     def delete(vehicle_id: int) -> None:
         with db() as conn:
+            conn.execute(
+                "DELETE FROM ai_messages WHERE session_id IN (SELECT id FROM ai_sessions WHERE vehicle_id=?)",
+                (vehicle_id,),
+            )
+            conn.execute("DELETE FROM ai_sessions WHERE vehicle_id=?", (vehicle_id,))
             conn.execute("DELETE FROM records WHERE vehicle_id=?", (vehicle_id,))
             conn.execute("DELETE FROM parts WHERE vehicle_id=?", (vehicle_id,))
             conn.execute("DELETE FROM vehicles WHERE id=?", (vehicle_id,))

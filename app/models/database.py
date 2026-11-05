@@ -102,6 +102,32 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS ai_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    vehicle_id INTEGER NOT NULL,
+    title TEXT NOT NULL DEFAULT '新對話',
+    sdk_conversation_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_sessions_vehicle ON ai_sessions (vehicle_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    tool_calls TEXT NOT NULL DEFAULT '[]',
+    attachments TEXT NOT NULL DEFAULT '[]',
+    engine_label TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES ai_sessions(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_messages_session ON ai_messages (session_id, id ASC);
 """
 
 VEHICLES_TABLE = """
@@ -201,6 +227,12 @@ def _migrate(conn) -> None:
                 "UPDATE records SET photo_name=? WHERE id=?",
                 (dump_photo_list([raw]), row["id"]),
             )
+
+    # 升級 ai_messages 補上 attachments 欄位（儲存上傳圖片與文件清單）
+    mcols = {r[1] for r in conn.execute("PRAGMA table_info(ai_messages)")}
+    if mcols and "attachments" not in mcols:
+        conn.execute("ALTER TABLE ai_messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
+
 
 
 def _seed_default_vehicles(conn) -> None:

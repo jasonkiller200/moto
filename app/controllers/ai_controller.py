@@ -1,4 +1,4 @@
-"""AI 汽機車維修助手 Controller（方案 B：整合官方 google-antigravity Python SDK + 資料庫工具呼叫）。"""
+"""AI 汽機車維修助手 Controller（方案 B：整合官方 google-antigravity Python SDK + 資料庫工具呼叫 + 多模態圖片/文件辨識 + 多對話紀錄持久化）。"""
 from __future__ import annotations
 
 import asyncio
@@ -6,7 +6,9 @@ import datetime
 import importlib.metadata
 import json
 import logging
+import mimetypes
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -14,8 +16,8 @@ import time
 import uuid
 from typing import Any
 
-from config import BASE_DIR
-from ..models import PartModel, RecordModel, VehicleModel, get_setting, set_setting
+from config import BASE_DIR, MEDIA_DIR
+from ..models import PartModel, RecordModel, VehicleModel, db, get_setting, set_setting
 
 logger = logging.getLogger("moto_garage.ai")
 
@@ -23,6 +25,26 @@ AI_SESSIONS_DIR = os.path.join(BASE_DIR, ".ai_sessions")
 EMPTY_CLI_WS_DIR = os.path.join(AI_SESSIONS_DIR, "empty_ws")
 DEFAULT_AGY_MODEL = "gemini-3.8-flash"
 AGY_CLI_DEFAULT_PATH = os.path.expanduser(r"~\.gemini\bin\agy.exe")
+
+ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+ALLOWED_DOC_EXTS = {".pdf", ".txt", ".csv", ".json", ".md", ".html", ".xml", ".rtf"}
+TEXT_INLINE_EXTS = {".txt", ".csv", ".json", ".md", ".html", ".xml"}
+
+EXT_TO_CANONICAL_MIME = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+    ".pdf": "application/pdf",
+    ".txt": "text/plain",
+    ".md": "text/plain",
+    ".csv": "text/csv",
+    ".json": "application/json",
+    ".html": "text/html",
+    ".xml": "text/xml",
+    ".rtf": "text/rtf",
+}
 
 # 確保在 Windows 下所有透過 subprocess.Popen 啟動的子程序（含 SDK 內部的 localharness.exe 與 agy.exe）
 # 皆預設附帶 CREATE_NO_WINDOW，徹底消除背景服務下彈出黑色視窗的問題。
@@ -39,6 +61,36 @@ if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
 # 非同步背景任務佇列（解決手機區網瀏覽器因長連線逾時或螢幕休眠導致 fetch 中斷的問題）
 _JOBS_LOCK = threading.Lock()
 _CHAT_JOBS: dict[str, dict[str, Any]] = {}
+
+
+def _now_str() -> str:
+    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _safe_filename_part(name: str) -> str:
+    cleaned = re.sub(r"[^\w.\-\u4e00-\u9fff]+", "_", (name or "file").strip())
+    return cleaned[:60] or "file"
+
+
+def _derive_session_title(message: str, attachments: list[dict[str, Any]] | None = None) -> str:
+    """從使用者第一句提問或上傳檔案自動產生簡潔的對話標題。"""
+    text = (message or "").strip()
+    if "保養健檢報告" in text:
+        return "🩺 保養健檢與下次建議"
+    if "異常症狀排查" in text:
+        return "🔍 異常症狀與通病排查"
+    if "常用原廠零件庫" in text and "日常保養常見耗材" in text:
+        return "🔩 耗材規格與原廠料號"
+    if "歷史保養花費結構" in text:
+        return "💰 歷史花費與養車分析"
+    if attachments and ("請幫我仔細辨識並分析" in text or not text):
+        first_att = attachments[0].get("original_name") or "檔案"
+        icon = "📷" if attachments[0].get("is_image") else "📄"
+        return f"{icon} AI 辨識：{first_att[:16]}"
+    first_line = text.splitlines()[0].strip() if text else "新對話"
+    if len(first_line) > 22:
+        return first_line[:22] + "…"
+    return first_line or "新對話"
 
 
 # =============================================================================
@@ -213,11 +265,247 @@ TOOL_DISPLAY_NAMES = {
     "search_garage_history": "搜尋車庫歷史紀錄與料號",
     "search_web": "搜尋網路技術資料",
     "read_url_content": "讀取網頁技術規格",
+    "view_file": "AI 視覺/文件辨識",
 }
 
 
 class AiController:
     """整合 google-antigravity SDK (方案 B) 與車庫 SQLite 資料庫的 AI 維修助手控制器。"""
+
+    # =========================================================================
+    # 附件上傳處理 (支援圖片 JPG/PNG/WebP/BMP 與文件 PDF/TXT/CSV/JSON/MD)
+    # =========================================================================
+
+    @staticmethod
+    def save_uploaded_attachments(file_storages: list[Any] | None) -> list[dict[str, Any]]:
+        """將前端上傳的圖片或文件儲存至 MEDIA_DIR 並回傳描述清單。"""
+        if not file_storages:
+            return []
+
+        os.makedirs(MEDIA_DIR, exist_ok=True)
+        saved_items: list[dict[str, Any]] = []
+        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        for fs in file_storages:
+            if not fs or not getattr(fs, "filename", ""):
+                continue
+            orig_name = os.path.basename(fs.filename)
+            ext = os.path.splitext(orig_name)[1].lower()
+            if ext not in ALLOWED_IMAGE_EXTS and ext not in ALLOWED_DOC_EXTS:
+                raise ValueError(
+                    f"不支援的檔案格式「{orig_name}」。支援圖片 (JPG/PNG/WebP/BMP) 與文件 (PDF/TXT/CSV/JSON/MD)。"
+                )
+
+            uid = uuid.uuid4().hex[:6]
+            safe_base = _safe_filename_part(os.path.splitext(orig_name)[0])
+            saved_name = f"ai_chat_{ts}_{uid}_{safe_base}{ext}"
+            abs_path = os.path.join(MEDIA_DIR, saved_name)
+            fs.save(abs_path)
+
+            is_image = ext in ALLOWED_IMAGE_EXTS
+            guessed_mime = EXT_TO_CANONICAL_MIME.get(ext)
+            if not guessed_mime:
+                guessed_mime, _ = mimetypes.guess_type(abs_path)
+            if not guessed_mime:
+                guessed_mime = "image/jpeg" if is_image else "text/plain"
+
+            saved_items.append({
+                "filename": saved_name,
+                "original_name": orig_name,
+                "mime_type": guessed_mime,
+                "is_image": is_image,
+                "url": f"/media/{saved_name}",
+                "abs_path": abs_path,
+            })
+
+        return saved_items
+
+    # =========================================================================
+    # 對話紀錄 (Sessions & Messages) SQLite 持久化管理
+    # =========================================================================
+
+    @staticmethod
+    def list_sessions(vehicle_id: int) -> list[dict[str, Any]]:
+        """取得指定車輛的所有 AI 對話串清單（依最後更新時間倒序排列）。"""
+        with db() as conn:
+            rows = conn.execute(
+                """
+                SELECT s.id, s.vehicle_id, s.title, s.sdk_conversation_id, s.created_at, s.updated_at,
+                       COUNT(m.id) AS message_count
+                FROM ai_sessions s
+                LEFT JOIN ai_messages m ON m.session_id = s.id
+                WHERE s.vehicle_id = ?
+                GROUP BY s.id
+                ORDER BY s.updated_at DESC, s.id DESC
+                """,
+                (int(vehicle_id),),
+            ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "vehicle_id": r["vehicle_id"],
+                "title": r["title"],
+                "sdk_conversation_id": r["sdk_conversation_id"] or "",
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"],
+                "message_count": r["message_count"],
+            }
+            for r in rows
+        ]
+
+    @staticmethod
+    def get_session_detail(session_id: int) -> dict[str, Any] | None:
+        """取得單一對話串的完整設定與所有歷史訊息（含附件清單）。"""
+        with db() as conn:
+            s_row = conn.execute(
+                "SELECT id, vehicle_id, title, sdk_conversation_id, created_at, updated_at FROM ai_sessions WHERE id = ?",
+                (int(session_id),),
+            ).fetchone()
+            if not s_row:
+                return None
+
+            m_rows = conn.execute(
+                "SELECT id, role, content, tool_calls, attachments, engine_label, created_at FROM ai_messages WHERE session_id = ? ORDER BY id ASC",
+                (int(session_id),),
+            ).fetchall()
+
+        messages = []
+        for m in m_rows:
+            try:
+                tools = json.loads(m["tool_calls"] or "[]")
+                if not isinstance(tools, list):
+                    tools = []
+            except Exception:
+                tools = []
+
+            try:
+                atts = json.loads(m["attachments"] or "[]")
+                if not isinstance(atts, list):
+                    atts = []
+            except Exception:
+                atts = []
+
+            messages.append({
+                "id": m["id"],
+                "role": m["role"],
+                "content": m["content"],
+                "tool_calls": tools,
+                "attachments": atts,
+                "engine_label": m["engine_label"] or "",
+                "created_at": m["created_at"],
+            })
+
+        return {
+            "id": s_row["id"],
+            "vehicle_id": s_row["vehicle_id"],
+            "title": s_row["title"],
+            "sdk_conversation_id": s_row["sdk_conversation_id"] or "",
+            "created_at": s_row["created_at"],
+            "updated_at": s_row["updated_at"],
+            "messages": messages,
+        }
+
+    @staticmethod
+    def create_session(vehicle_id: int, title: str = "新對話") -> dict[str, Any]:
+        """為指定車輛建立一個新的 AI 對話串。"""
+        now = _now_str()
+        clean_title = (title or "新對話").strip() or "新對話"
+        with db() as conn:
+            cur = conn.execute(
+                "INSERT INTO ai_sessions (vehicle_id, title, sdk_conversation_id, created_at, updated_at) VALUES (?, ?, '', ?, ?)",
+                (int(vehicle_id), clean_title, now, now),
+            )
+            sid = cur.lastrowid
+        return {
+            "id": sid,
+            "vehicle_id": int(vehicle_id),
+            "title": clean_title,
+            "sdk_conversation_id": "",
+            "created_at": now,
+            "updated_at": now,
+            "message_count": 0,
+            "messages": [],
+        }
+
+    @staticmethod
+    def delete_session(session_id: int) -> bool:
+        """刪除指定的 AI 對話串及其所有訊息與上傳附件檔案。"""
+        files_to_remove: list[str] = []
+        with db() as conn:
+            exists = conn.execute("SELECT id FROM ai_sessions WHERE id = ?", (int(session_id),)).fetchone()
+            if not exists:
+                return False
+            att_rows = conn.execute(
+                "SELECT attachments FROM ai_messages WHERE session_id = ?",
+                (int(session_id),),
+            ).fetchall()
+            for r in att_rows:
+                try:
+                    items = json.loads(r["attachments"] or "[]")
+                    for it in items:
+                        fname = it.get("filename")
+                        if fname:
+                            files_to_remove.append(fname)
+                except Exception:
+                    pass
+            conn.execute("DELETE FROM ai_messages WHERE session_id = ?", (int(session_id),))
+            conn.execute("DELETE FROM ai_sessions WHERE id = ?", (int(session_id),))
+
+        for fname in files_to_remove:
+            fpath = os.path.join(MEDIA_DIR, fname)
+            if os.path.isfile(fpath):
+                try:
+                    os.remove(fpath)
+                except OSError:
+                    pass
+        return True
+
+    @staticmethod
+    def _append_message(
+        session_id: int,
+        role: str,
+        content: str,
+        tool_calls: list[str] | None = None,
+        attachments: list[dict[str, Any]] | None = None,
+        engine_label: str = "",
+        sdk_conversation_id: str | None = None,
+    ) -> int:
+        now = _now_str()
+        tools_json = json.dumps(tool_calls or [], ensure_ascii=False)
+        # 儲存至 DB 的附件不需保留伺服器絕對路徑 abs_path
+        public_atts = [
+            {
+                "filename": a.get("filename", ""),
+                "original_name": a.get("original_name", ""),
+                "mime_type": a.get("mime_type", ""),
+                "is_image": bool(a.get("is_image", False)),
+                "url": a.get("url", ""),
+            }
+            for a in (attachments or [])
+        ]
+        atts_json = json.dumps(public_atts, ensure_ascii=False)
+
+        with db() as conn:
+            cur = conn.execute(
+                "INSERT INTO ai_messages (session_id, role, content, tool_calls, attachments, engine_label, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (int(session_id), role, content, tools_json, atts_json, engine_label or "", now),
+            )
+            if sdk_conversation_id:
+                conn.execute(
+                    "UPDATE ai_sessions SET updated_at = ?, sdk_conversation_id = ? WHERE id = ?",
+                    (now, sdk_conversation_id, int(session_id)),
+                )
+            else:
+                conn.execute(
+                    "UPDATE ai_sessions SET updated_at = ? WHERE id = ?",
+                    (now, int(session_id)),
+                )
+            return cur.lastrowid
+
+    # =========================================================================
+    # 引擎設定與狀態
+    # =========================================================================
 
     @staticmethod
     def _find_agy_cli() -> str | None:
@@ -297,7 +585,6 @@ class AiController:
         latest_odo = RecordModel.latest_odometer(target.id) or 0
         total_cost = round(sum(r.cost for r in records), 1)
 
-        # 各分類最近一次保養摘要
         cat_summary_lines = []
         seen_cats = set()
         for r in records:
@@ -354,18 +641,48 @@ class AiController:
         )
 
     @classmethod
-    def build_system_instructions(cls, vehicle_id: int | None) -> str:
+    def build_system_instructions(
+        cls,
+        vehicle_id: int | None,
+        prior_messages: list[dict[str, Any]] | None = None,
+    ) -> str:
         context_block = cls.build_vehicle_context_summary(vehicle_id)
+        history_block = ""
+        if prior_messages:
+            lines = []
+            for m in prior_messages[-10:]:
+                speaker = "車主提問" if m.get("role") == "user" else "AI 技師回覆"
+                content = str(m.get("content") or "").strip()
+                atts = m.get("attachments") or []
+                att_note = (
+                    " (附檔：" + "、".join(a.get("original_name", "") for a in atts) + ")"
+                    if atts
+                    else ""
+                )
+                if content or att_note:
+                    lines.append(f"[{speaker}{att_note}]：\n{content}")
+            if lines:
+                history_block = (
+                    "\n=== 本次對話串的先前問答紀錄（請延續上下文脈絡回答） ===\n"
+                    + "\n\n".join(lines)
+                    + "\n"
+                )
+
         return (
             "你是「頂級黑手智慧車庫管理系統」的 **AI 首席汽機車維修技師 (Master Mechanic AI)**。\n"
-            "你擁有超過 20 年台灣機車（光陽 KYMCO、三陽 SYM、山葉 YAMAHA、Honda 等速克達與檔車）與家用汽車的實戰維修與保養經驗。\n\n"
+            "你擁有超過 20 年台灣機車（光陽 KYMCO、三陽 SYM、山葉 YAMAHA、Honda 等速克達與檔車）與家用汽車的實戰維修與保養經驗，並具備專業的 **圖片視覺辨識與文件解析能力**。\n\n"
             "### 你的專業職責與回答原則：\n"
-            "1. **精準結合車庫實況**：回答時必須優先根據下方提供的【目前焦點車輛履歷與零件庫】數據（例如實際里程數、上次換機油/齒輪油/空濾/火星塞/傳動皮帶/煞車油的里程與日期、車牌、引擎號碼、出廠年月、已建檔的原廠料號）進行個人化診斷，切勿只給空泛的罐頭回答。\n"
-            "2. **善用工具查詢 (Function Calling)**：若使用者詢問車庫中「其他車輛」的狀況、跨車比對、或需要查詢更完整的歷史紀錄與料號，請主動呼叫 `get_fleet_vehicles`、`get_vehicle_maintenance_records`、`get_vehicle_oem_parts` 或 `search_garage_history` 工具。\n"
-            "3. **台灣在地黑手專業術語**：請使用繁體中文與台灣常見維修術語（如：機油、齒輪油、空濾、機油濾芯、火星塞、傳動皮帶、普利珠、大彈簧、離合器蹄片、來令片、煞車油、水箱精、電瓶、節流閥清洗、噴油嘴等）。\n"
-            "4. **結構化清晰排版**：善用重點條列、表格、粗體標示「建議更換里程/時間」、「預估費用區間 (NT$)」、「DIY 注意事項或扭力數據」及「安全警示」。\n\n"
+            "1. **精準結合車庫實況**：回答時必須優先根據下方提供的【目前焦點車輛履歷與零件庫】數據進行個人化診斷。\n"
+            "2. **圖片與文件深度辨識**：\n"
+            "   - 若車主上傳**維修估價單 / 保養收據發票**：請幫車主逐項辨識「日期、里程數、施工項目、零件料號、單價與總金額」，並評估價格是否合理、是否有重複或漏做的保養項目。\n"
+            "   - 若車主上傳**零件外盒 / 料號貼紙 / 機油瓶身**：請辨識「品牌、產品名稱、原廠料號 (Part No.)、黏度或規格」，並比對是否適用目前車輛。\n"
+            "   - 若車主上傳**實車零件照片（如火星塞電極、輪胎胎紋、來令片厚度、皮帶裂痕、儀表板故障燈）**：請具體指出照片中的磨耗、積碳、油封滲油或故障燈號意義，並給出安全建議。\n"
+            "   - 若車主上傳**PDF 保養手冊 / CSV / 文件**：請精準擷取文件中的保養週期表、扭力值、油量或規格數據。\n"
+            "3. **善用工具查詢 (Function Calling)**：需要跨車查詢時，主動呼叫 `get_fleet_vehicles`、`get_vehicle_maintenance_records`、`get_vehicle_oem_parts` 或 `search_garage_history` 工具。\n"
+            "4. **結構化清晰排版**：善用重點條列、表格、粗體標示關鍵數據。\n\n"
             "=== 以下為車庫即時資料庫快照 ===\n"
             f"{context_block}\n"
+            f"{history_block}"
         )
 
     @classmethod
@@ -376,19 +693,26 @@ class AiController:
         api_key: str,
         model_name: str,
         conversation_id: str | None = None,
+        prior_messages: list[dict[str, Any]] | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """使用官方 google-antigravity Python SDK (LocalAgentConfig + Agent) 執行對話與 Python 工具呼叫。"""
+        """使用官方 google-antigravity Python SDK (LocalAgentConfig + Agent + from_file 多模態輸入) 執行對話。"""
         from google.antigravity import (
             Agent,
             BuiltinTools,
             CapabilitiesConfig,
             LocalAgentConfig,
             SessionContinuationMode,
+            from_bytes,
+            from_file,
         )
 
         os.makedirs(AI_SESSIONS_DIR, exist_ok=True)
         os.makedirs(EMPTY_CLI_WS_DIR, exist_ok=True)
-        system_instructions = cls.build_system_instructions(vehicle_id)
+        system_instructions = cls.build_system_instructions(
+            vehicle_id,
+            prior_messages=None if conversation_id else prior_messages,
+        )
 
         config_kwargs: dict[str, Any] = {
             "api_key": api_key,
@@ -405,7 +729,6 @@ class AiController:
                     BuiltinTools.FIND_FILE,
                     BuiltinTools.LIST_DIR,
                     BuiltinTools.SEARCH_DIR,
-                    BuiltinTools.VIEW_FILE,
                 ],
                 enable_subagents=False,
             ),
@@ -417,13 +740,34 @@ class AiController:
 
         config = LocalAgentConfig(**config_kwargs)
 
+        # 組裝多模態 Content（文字 + Image / Document 物件）
+        prompt_parts: list[Any] = [message]
+        executed_tools: list[str] = []
+
+        for att in attachments or []:
+            abs_path = att.get("abs_path") or os.path.join(MEDIA_DIR, att.get("filename", ""))
+            orig_name = att.get("original_name", "")
+            ext = os.path.splitext(orig_name)[1].lower()
+            if not os.path.isfile(abs_path):
+                continue
+            try:
+                canonical_mime = EXT_TO_CANONICAL_MIME.get(ext) or att.get("mime_type") or "text/plain"
+                with open(abs_path, "rb") as f:
+                    prompt_parts.append(from_bytes(f.read(), canonical_mime, description=orig_name))
+                label = f"AI 視覺辨識 ({orig_name})" if att.get("is_image") else f"AI 文件解析 ({orig_name})"
+                if label not in executed_tools:
+                    executed_tools.append(label)
+            except Exception as media_exc:
+                logger.warning("轉換多模態附件失敗 (%s): %s", orig_name, media_exc)
+
+        chat_input: Any = prompt_parts if len(prompt_parts) > 1 else message
+
         async with Agent(config) as agent:
             history_start = len(agent.conversation.history)
-            response = await agent.chat(message)
+            response = await agent.chat(chat_input)
             reply_text = await response.text()
             active_conv_id = agent.conversation_id
 
-            executed_tools: list[str] = []
             for step in agent.conversation.history[history_start:]:
                 for tc in getattr(step, "tool_calls", []) or []:
                     t_name = getattr(tc, "name", "")
@@ -447,12 +791,10 @@ class AiController:
         message: str,
         vehicle_id: int | None,
         model_name: str,
+        prior_messages: list[dict[str, Any]] | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """當使用者選擇 CLI OAuth 模式或尚未設定 GEMINI_API_KEY 時，透過本機已登入的 agy.exe 執行。
-        優化重點：
-        1. 於空白工作目錄 (EMPTY_CLI_WS_DIR) 執行，避免 agy.exe 掃描專案程式碼耗費 40~50 秒。
-        2. 加上 `--effort low` 與 `CREATE_NO_WINDOW`，回應速度提升至 ~10 秒且完全不彈出黑視窗。
-        """
+        """當使用者選擇 CLI OAuth 模式或尚未設定 GEMINI_API_KEY 時，透過本機已登入的 agy.exe 執行（支援圖片/PDF/文件辨識）。"""
         cli_path = cls._find_agy_cli()
         if not cli_path:
             raise RuntimeError(
@@ -460,11 +802,54 @@ class AiController:
             )
 
         os.makedirs(EMPTY_CLI_WS_DIR, exist_ok=True)
-        system_prompt = cls.build_system_instructions(vehicle_id)
+        system_prompt = cls.build_system_instructions(vehicle_id, prior_messages=prior_messages)
+
+        executed_tools = ["載入車庫即時快照"]
+        attachment_instructions = ""
+        has_binary_media = False
+
+        if attachments:
+            att_lines = []
+            for att in attachments:
+                abs_path = os.path.abspath(
+                    att.get("abs_path") or os.path.join(MEDIA_DIR, att.get("filename", ""))
+                )
+                orig_name = att.get("original_name", "檔案")
+                ext = os.path.splitext(orig_name)[1].lower()
+                is_img = bool(att.get("is_image"))
+                label = f"AI 視覺辨識 ({orig_name})" if is_img else f"AI 文件解析 ({orig_name})"
+                if label not in executed_tools:
+                    executed_tools.append(label)
+
+                if ext in TEXT_INLINE_EXTS and os.path.isfile(abs_path):
+                    try:
+                        with open(abs_path, "r", encoding="utf-8", errors="replace") as f:
+                            text_snippet = f.read(16000)
+                        att_lines.append(
+                            f"- 文字文件【{orig_name}】內容如下：\n```\n{text_snippet}\n```"
+                        )
+                        continue
+                    except Exception:
+                        pass
+
+                has_binary_media = True
+                kind_str = "圖片檔案" if is_img else "文件檔案 (PDF)"
+                att_lines.append(
+                    f"- {kind_str}【{orig_name}】：完整路徑為 `{abs_path}`（請務必先檢視讀取此檔案內容以進行辨識與診斷）"
+                )
+
+            if att_lines:
+                attachment_instructions = (
+                    "\n=== 使用者本次隨附上傳的圖片 / 文件 ===\n"
+                    + "\n".join(att_lines)
+                    + "\n"
+                )
+
         full_prompt = (
-            f"{system_prompt}\n\n"
-            f"=== 使用者提問 ===\n{message}\n\n"
-            "請直接根據上方車庫即時資料庫快照，以繁體中文專業回覆使用者（不需搜尋或讀取任何磁碟檔案）："
+            f"{system_prompt}\n"
+            f"{attachment_instructions}\n"
+            f"=== 使用者最新提問 ===\n{message}\n\n"
+            "請根據上方車庫即時資料庫快照、隨附圖片/文件內容與對話脈絡，直接以繁體中文專業回覆使用者："
         )
 
         cmd = [
@@ -478,13 +863,20 @@ class AiController:
             "low",
         ]
 
+        if has_binary_media:
+            cmd.extend([
+                "--add-dir",
+                os.path.abspath(MEDIA_DIR),
+                "--dangerously-skip-permissions",
+            ])
+
         run_kwargs: dict[str, Any] = {
             "cwd": EMPTY_CLI_WS_DIR,
             "capture_output": True,
             "text": True,
             "encoding": "utf-8",
             "errors": "replace",
-            "timeout": 120,
+            "timeout": 150,
         }
         if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
             run_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
@@ -502,8 +894,36 @@ class AiController:
             "engine": "cli",
             "engine_label": "AGY CLI (OAuth 免金鑰模式)",
             "model": model_name,
-            "tool_calls": ["載入車庫即時快照"],
+            "tool_calls": executed_tools,
         }
+
+    @classmethod
+    def _ensure_session_for_chat(
+        cls,
+        vehicle_id: int | None,
+        session_id: int | None,
+        first_message: str,
+        attachments: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """確保對話所屬的 ai_sessions 存在；若無或首次提問則自動建立/更新標題。"""
+        vehicles = VehicleModel.all()
+        resolved_vid = int(vehicle_id) if vehicle_id else (vehicles[0].id if vehicles else 1)
+
+        if session_id:
+            detail = cls.get_session_detail(int(session_id))
+            if detail and detail["vehicle_id"] == resolved_vid:
+                if not detail["messages"] and detail["title"] == "新對話":
+                    new_title = _derive_session_title(first_message, attachments)
+                    with db() as conn:
+                        conn.execute(
+                            "UPDATE ai_sessions SET title = ? WHERE id = ?",
+                            (new_title, detail["id"]),
+                        )
+                    detail["title"] = new_title
+                return detail
+
+        new_title = _derive_session_title(first_message, attachments)
+        return cls.create_session(resolved_vid, title=new_title)
 
     @classmethod
     def chat(
@@ -511,56 +931,92 @@ class AiController:
         message: str,
         vehicle_id: int | None = None,
         conversation_id: str | None = None,
+        session_id: int | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """執行 AI 汽機車維修助手對話（優先使用方案 B `google-antigravity` SDK）。"""
+        """執行 AI 汽機車維修助手對話（支援文字 + 圖片/文件多模態辨識），並持久化至 SQLite。"""
         user_msg = (message or "").strip()
-        if not user_msg:
-            raise ValueError("請輸入要詢問 AI 技師的問題內容。")
+        att_list = attachments or []
+        if not user_msg and not att_list:
+            raise ValueError("請輸入問題內容，或上傳要讓 AI 技師辨識的圖片／文件。")
+
+        if not user_msg and att_list:
+            user_msg = (
+                "請幫我仔細辨識並分析上傳的圖片／文件內容（若為保養工單或收據請擷取日期、里程、項目與金額；"
+                "若為零件外盒或料號貼紙請辨識名稱、原廠料號與規格；若為實車車況照片請診斷磨耗或異常狀況）。"
+            )
+
+        session_info = cls._ensure_session_for_chat(vehicle_id, session_id, user_msg, att_list)
+        active_session_id = session_info["id"]
+        resolved_vid = session_info["vehicle_id"]
+        prior_messages = session_info.get("messages", [])
+        effective_conv_id = conversation_id or session_info.get("sdk_conversation_id") or None
+
+        # 先將使用者的提問與附件寫入資料庫
+        cls._append_message(
+            session_id=active_session_id,
+            role="user",
+            content=user_msg,
+            attachments=att_list,
+        )
 
         api_key = cls.get_effective_api_key()
         engine_mode = get_setting("ai_engine_mode", "sdk").strip() or "sdk"
         model_name = get_setting("ai_model", DEFAULT_AGY_MODEL).strip() or DEFAULT_AGY_MODEL
 
-        # 方案 B：使用官方 google-antigravity Python SDK
-        if engine_mode == "sdk" and api_key:
-            try:
-                return asyncio.run(
+        try:
+            res: dict[str, Any] | None = None
+            if engine_mode == "sdk" and api_key:
+                res = asyncio.run(
                     cls._run_sdk_agent_async(
                         message=user_msg,
-                        vehicle_id=vehicle_id,
+                        vehicle_id=resolved_vid,
                         api_key=api_key,
                         model_name=model_name,
-                        conversation_id=conversation_id,
+                        conversation_id=effective_conv_id,
+                        prior_messages=prior_messages,
+                        attachments=att_list,
                     )
                 )
-            except Exception as exc:
-                logger.exception("google-antigravity SDK 執行發生例外")
-                raise RuntimeError(f"Antigravity SDK 執行失敗：{exc}") from exc
-
-        # 若使用者選了 SDK 模式但尚未設定 API Key，且本機有已登入 OAuth 的 agy.exe，自動無縫降級
-        if engine_mode == "cli" or (not api_key and cls._find_agy_cli()):
-            try:
+            elif engine_mode == "cli" or (not api_key and cls._find_agy_cli()):
                 res = cls._run_cli_fallback(
                     message=user_msg,
-                    vehicle_id=vehicle_id,
+                    vehicle_id=resolved_vid,
                     model_name=model_name,
+                    prior_messages=prior_messages,
+                    attachments=att_list,
                 )
                 if engine_mode == "sdk" and not api_key:
                     res["engine_label"] = "AGY CLI (OAuth 自動備援)"
-                return res
-            except Exception as cli_exc:
-                logger.warning("AGY CLI 備援執行失敗: %s", cli_exc)
-                if not api_key:
-                    raise RuntimeError(
-                        "目前尚未設定 Gemini API Key，請點擊對話窗右上角「⚙️ 引擎設定」填入您的 GEMINI_API_KEY "
-                        "以啟用方案 B (google-antigravity Python SDK 原生工具呼叫)。"
-                    ) from cli_exc
-                raise
+            else:
+                raise RuntimeError(
+                    "請先點擊對話窗右上角「⚙️ 引擎設定」輸入您的 GEMINI_API_KEY，"
+                    "即可啟用方案 B (google-antigravity Python SDK)。"
+                )
 
-        raise RuntimeError(
-            "請先點擊對話窗右上角「⚙️ 引擎設定」輸入您的 GEMINI_API_KEY，"
-            "即可啟用方案 B (google-antigravity Python SDK)。"
-        )
+            cls._append_message(
+                session_id=active_session_id,
+                role="assistant",
+                content=res.get("reply") or "(AI 未回傳文字內容)",
+                tool_calls=res.get("tool_calls") or [],
+                engine_label=res.get("engine_label") or "",
+                sdk_conversation_id=res.get("conversation_id"),
+            )
+
+            res["session_id"] = active_session_id
+            res["session_title"] = session_info["title"]
+            return res
+
+        except Exception as exc:
+            err_text = f"⚠️ **執行發生錯誤**：{exc}"
+            cls._append_message(
+                session_id=active_session_id,
+                role="assistant",
+                content=err_text,
+                tool_calls=[],
+                engine_label="系統提示",
+            )
+            raise
 
     @classmethod
     def start_async_chat(
@@ -568,23 +1024,35 @@ class AiController:
         message: str,
         vehicle_id: int | None = None,
         conversation_id: str | None = None,
-    ) -> str:
-        """啟動背景非同步 AI 診斷任務，立即回傳 job_id 供手機/桌機輪詢（徹底解決手機區網長連線逾時斷線問題）。"""
+        session_id: int | None = None,
+        attachments: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """啟動背景非同步 AI 診斷任務（支援圖片與文件辨識），立即回傳 job_id 與 session_id。"""
         user_msg = (message or "").strip()
-        if not user_msg:
-            raise ValueError("請輸入要詢問 AI 技師的問題內容。")
+        att_list = attachments or []
+        if not user_msg and not att_list:
+            raise ValueError("請輸入問題內容，或上傳要讓 AI 技師辨識的圖片／文件。")
+
+        effective_msg = user_msg or (
+            "請幫我仔細辨識並分析上傳的圖片／文件內容（若為保養工單或收據請擷取日期、里程、項目與金額；"
+            "若為零件外盒或料號貼紙請辨識名稱、原廠料號與規格；若為實車車況照片請診斷磨耗或異常狀況）。"
+        )
+
+        session_info = cls._ensure_session_for_chat(vehicle_id, session_id, effective_msg, att_list)
+        active_session_id = session_info["id"]
 
         job_id = uuid.uuid4().hex
         now = time.time()
 
         with _JOBS_LOCK:
-            # 清理超過 15 分鐘的舊任務
             expired = [k for k, v in _CHAT_JOBS.items() if now - v.get("created_at", now) > 900]
             for k in expired:
                 _CHAT_JOBS.pop(k, None)
 
             _CHAT_JOBS[job_id] = {
                 "job_id": job_id,
+                "session_id": active_session_id,
+                "session_title": session_info["title"],
                 "status": "running",
                 "created_at": now,
                 "result": None,
@@ -594,9 +1062,11 @@ class AiController:
         def _worker():
             try:
                 res = cls.chat(
-                    message=user_msg,
-                    vehicle_id=vehicle_id,
+                    message=effective_msg,
+                    vehicle_id=session_info["vehicle_id"],
                     conversation_id=conversation_id,
+                    session_id=active_session_id,
+                    attachments=att_list,
                 )
                 with _JOBS_LOCK:
                     if job_id in _CHAT_JOBS:
@@ -611,7 +1081,12 @@ class AiController:
 
         t = threading.Thread(target=_worker, daemon=True)
         t.start()
-        return job_id
+        return {
+            "job_id": job_id,
+            "session_id": active_session_id,
+            "session_title": session_info["title"],
+            "status": "running",
+        }
 
     @classmethod
     def get_job_status(cls, job_id: str) -> dict[str, Any] | None:
