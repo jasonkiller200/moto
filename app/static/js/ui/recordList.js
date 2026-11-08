@@ -29,7 +29,7 @@ export function syncRecordFilterOptions() {
   const vehicle = getActiveVehicle();
   const cats = new Set(vehicle?.category_list || []);
   state.records.forEach((r) => {
-    if (r.category) cats.add(r.category);
+    (r.categories || (r.category ? [r.category] : [])).forEach((c) => cats.add(c));
   });
 
   const currentVal = catFilter.value;
@@ -57,9 +57,11 @@ export function renderRecordList() {
   const kw = (document.getElementById("record-search-input")?.value || "").trim().toLowerCase();
 
   const filtered = state.records.filter((r) => {
-    if (catVal && r.category !== catVal) return false;
+    const recCats = r.categories || (r.category ? [r.category] : []);
+    // 多項目紀錄：只要任一勾選項目符合即納入
+    if (catVal && !recCats.includes(catVal)) return false;
     if (kw) {
-      const hay = `${r.date} ${r.odometer} ${r.category} ${r.oil_spec} ${r.notes}`.toLowerCase();
+      const hay = `${r.date} ${r.odometer} ${recCats.join(" ")} ${r.oil_spec} ${r.notes}`.toLowerCase();
       if (!hay.includes(kw)) return false;
     }
     return true;
@@ -97,10 +99,12 @@ export function renderRecordList() {
 
   filtered.forEach((rec) => {
     const tr = document.createElement("tr");
+    tr.classList.add("record-main-row");
     if (state.editingRecord && state.editingRecord.id === rec.id) {
       tr.classList.add("editing-row");
     }
 
+    const recCats = rec.categories || (rec.category ? [rec.category] : []);
     const photos = rec.photo_urls || [];
     let photoCellHtml = `<span class="text-muted">—</span>`;
     if (photos.length > 0) {
@@ -118,10 +122,15 @@ export function renderRecordList() {
       photoCellHtml = `<div class="table-photo-stack">${previewThumbs}${moreBadge}</div>`;
     }
 
+    const expanded = state.expandedRecordId === rec.id;
+    const catBadges = recCats.length
+      ? recCats.map((c) => `<span class="badge badge-category" style="margin: 0 4px 2px 0;">${escapeHtml(c)}</span>`).join("")
+      : `<span class="text-muted">—</span>`;
+
     tr.innerHTML = `
-      <td>${escapeHtml(rec.date)}</td>
+      <td><span class="rec-row-caret ${expanded ? "open" : ""}" aria-hidden="true">▸</span>${escapeHtml(rec.date)}</td>
       <td class="odo-cell"><span class="odo-badge">${Number(rec.odometer).toLocaleString()} km</span></td>
-      <td><span class="badge badge-category">${escapeHtml(rec.category)}</span></td>
+      <td>${catBadges}</td>
       <td>${escapeHtml(rec.oil_spec || "—")}</td>
       <td class="cost-cell">$ ${Number(rec.cost || 0).toLocaleString("zh-TW", { maximumFractionDigits: 1 })}</td>
       <td class="photo-cell">${photoCellHtml}</td>
@@ -141,6 +150,13 @@ export function renderRecordList() {
         const vehicle = getActiveVehicle();
         openLightbox(photos, idx, `${vehicle ? vehicle.name : ""}｜${rec.label}`);
       });
+    });
+
+    // 點擊列展開 / 收合明細（按鈕、照片、連結不觸發）
+    tr.addEventListener("click", (e) => {
+      if (e.target.closest("button, a, img, label, input, select, textarea")) return;
+      state.expandedRecordId = expanded ? null : rec.id;
+      renderRecordList();
     });
 
     // 綁定編輯按鈕（直接開啟保養紀錄 Modal）
@@ -168,5 +184,62 @@ export function renderRecordList() {
     });
 
     tbody.appendChild(tr);
+
+    // 展開狀態：緊接主列插入明細列（全部照片、規格、花費、備註）
+    if (expanded) {
+      const detailTr = document.createElement("tr");
+      detailTr.className = "rec-detail-row";
+      detailTr.innerHTML = buildRecordDetailHtml(rec, recCats, photos);
+      detailTr.querySelectorAll("[data-photo-idx]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const idx = Number(el.getAttribute("data-photo-idx") || 0);
+          const vehicle = getActiveVehicle();
+          openLightbox(photos, idx, `${vehicle ? vehicle.name : ""}｜${rec.label}`);
+        });
+      });
+      tbody.appendChild(detailTr);
+    }
   });
+}
+
+// 展開列的明細內容：本次保養項目、規格、花費、完整備註與全部照片
+function buildRecordDetailHtml(rec, recCats, photos) {
+  const photoHtml = photos.length
+    ? `
+      <div class="rec-detail-section">
+        <span class="rec-detail-label">📷 憑證照片（共 ${photos.length} 張，點擊放大）</span>
+        <div class="rec-detail-photos">
+          ${photos.map((url, idx) => `<img src="${url}" data-photo-idx="${idx}" alt="照片 ${idx + 1}" title="點擊放大 (${idx + 1}/${photos.length})" />`).join("")}
+        </div>
+      </div>
+    `
+    : "";
+
+  return `
+    <td colspan="8">
+      <div class="rec-detail">
+        <div class="rec-detail-section">
+          <span class="rec-detail-label">🔧 本次保養項目：</span>
+          ${
+            recCats.length
+              ? recCats.map((c) => `<span class="badge badge-category" style="margin: 0 4px 0 0;">${escapeHtml(c)}</span>`).join("")
+              : `<span class="text-muted">未分類</span>`
+          }
+        </div>
+        <div class="rec-detail-section">
+          <span class="rec-detail-label">🛢️ 油品 / 零件規格：</span>
+          <span>${escapeHtml(rec.oil_spec || "未填寫")}</span>
+        </div>
+        <div class="rec-detail-section">
+          <span class="rec-detail-label">💰 本次花費：</span>
+          <span class="odo-badge">$ ${Number(rec.cost || 0).toLocaleString("zh-TW", { maximumFractionDigits: 1 })} 元</span>
+        </div>
+        <div class="rec-detail-section">
+          <span class="rec-detail-label">📝 備註：</span>
+          <div class="rec-detail-notes">${escapeHtml(rec.notes || "無")}</div>
+        </div>
+        ${photoHtml}
+      </div>
+    </td>
+  `;
 }

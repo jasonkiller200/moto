@@ -20,6 +20,8 @@ export const state = {
 
   // 保養紀錄編輯狀態
   editingRecord: null,
+  // 保養履歷中目前展開明細的紀錄 ID（點擊列展開，手風琴式一次一筆）
+  expandedRecordId: null,
 
   // 零件編輯狀態
   editingPart: null,

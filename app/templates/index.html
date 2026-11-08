@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/style.css?v=15" />
+  <link rel="stylesheet" href="/static/css/style.css?v=16" />
 </head>
 <body>
   <!-- 頂部導覽列 -->
@@ -252,8 +252,17 @@
           </div>
 
           <div class="form-group">
-            <label for="f-category">保養項目類別</label>
-            <select id="f-category" class="form-control" required></select>
+            <label>保養項目 <span class="required">*</span></label>
+            <div id="rec-cat-checklist" class="cat-checklist" role="group" aria-label="保養項目清單"></div>
+            <div class="cat-custom-row">
+              <input
+                type="text"
+                id="rec-cat-custom"
+                class="form-control form-control-sm"
+                placeholder="自訂項目（清單沒有寫的項目，例：換前煞車片），可留空"
+              />
+            </div>
+            <small class="field-hint">勾選本次實際施工的所有項目（一次保養做幾項就勾幾項），到期提醒會依勾選項目個別更新。</small>
           </div>
 
           <!-- 從常用原廠零件庫快速帶入 -->
@@ -694,6 +703,6 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- 模組化 ES6 JavaScript 入口 -->
-  <script type="module" src="/static/js/main.js?v=15"></script>
+  <script type="module" src="/static/js/main.js?v=16"></script>
 </body>
 </html>

@@ -233,6 +233,7 @@ async function loadActiveVehicleDashboard(resetFormValues = true) {
 async function switchVehicle(vehicleId) {
   state.activeVehicleId = Number(vehicleId);
   state.editingRecord = null;
+  state.expandedRecordId = null;
   await loadActiveVehicleDashboard(true);
 }
 

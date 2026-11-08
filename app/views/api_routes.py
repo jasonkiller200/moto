@@ -171,7 +171,7 @@ def export_records_csv(vehicle_id: int):
     writer = csv.writer(buf)
     writer.writerow(["日期", "里程數 (km)", "保養項目", "油品 / 零件規格", "花費 (元)", "憑證照片 (張)", "備註"])
     for r in records:
-        writer.writerow([r.date, r.odometer, r.category, r.oil_spec, r.cost, len(r.photo_names), r.notes])
+        writer.writerow([r.date, r.odometer, "、".join(r.categories), r.oil_spec, r.cost, len(r.photo_names), r.notes])
 
     display_name = f"{vehicle.name}_{datetime.now().strftime('%Y%m%d')}_保養履歷.csv"
     resp = Response(buf.getvalue(), mimetype="text/csv")
@@ -257,6 +257,8 @@ def create_record(vehicle_id: int):
         data = {
             "date": form.get("date", ""),
             "odometer": int(form.get("odometer") or 0),
+            # 單次保養多項目：categories 為 JSON 陣列 / 逗號分隔字串；未傳時退回舊版 category 單項
+            "categories": _parse_keep_photos(form.get("categories")),
             "category": form.get("category", ""),
             "oil_spec": form.get("oil_spec", ""),
             "cost": float(form.get("cost") or 0),
@@ -285,11 +287,17 @@ def update_record(record_id: int):
     keep_photos = _parse_keep_photos(form.get("keep_photos"))
     vehicle_id = int(form.get("vehicle_id") or existing.vehicle_id)
 
+    # 保養項目：優先使用 categories 清單；未傳時以舊版 category 欄位（有值才覆寫，否則維持原清單）
+    cats = _parse_keep_photos(form.get("categories"))
+    if cats is None:
+        legacy_cat = form.get("category")
+        cats = [legacy_cat.strip()] if legacy_cat and legacy_cat.strip() else list(existing.categories)
+
     try:
         data = {
             "date": form.get("date", existing.date),
             "odometer": int(form.get("odometer") if form.get("odometer") is not None else existing.odometer),
-            "category": form.get("category", existing.category),
+            "categories": cats,
             "oil_spec": form.get("oil_spec", existing.oil_spec),
             "cost": float(form.get("cost") if form.get("cost") is not None else existing.cost),
             "notes": form.get("notes", existing.notes),

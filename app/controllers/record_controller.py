@@ -127,11 +127,18 @@ class RecordController:
 
         final_photos = retained_photos + new_photo_names
 
+        # 保養項目：優先用 categories 清單（單次保養多項目）；舊版單一 category 字串以、/, 分隔
+        if data.get("categories") is not None:
+            cat_list = [str(c).strip() for c in data["categories"] if str(c).strip()]
+        else:
+            raw_cat = str(data.get("category") or "")
+            cat_list = [c.strip() for c in re.split(r"[、,，;；]", raw_cat) if c.strip()]
+
         fields = {
             "vehicle_id": int(vehicle_id),
             "date": date_str,
             "odometer": odometer,
-            "category": str(data.get("category") or "").strip(),
+            "categories": cat_list,
             "oil_spec": str(data.get("oil_spec") or "").strip(),
             "cost": float(data.get("cost") or 0),
             "photo_names": final_photos,

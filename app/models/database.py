@@ -66,6 +66,16 @@ def dump_photo_list(photos: list[str]) -> str:
     return json.dumps(cleaned, ensure_ascii=False)
 
 
+def parse_item_list(raw) -> list[str]:
+    """解析字串清單欄位（如保養項目）：空值 / 單一字串 / JSON 陣列字串 → list[str]（與 parse_photo_list 同規則）。"""
+    return parse_photo_list(raw)
+
+
+def dump_item_list(items) -> str:
+    """將字串清單（如保養項目）序列化為 JSON 字串儲存（空清單存空字串）。"""
+    return dump_photo_list(items)
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS vehicles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -253,6 +263,15 @@ def _migrate(conn) -> None:
             conn.execute(
                 "UPDATE records SET photo_name=? WHERE id=?",
                 (dump_photo_list([raw]), row["id"]),
+            )
+
+    # Batch 3：將舊版 records.category 單一字串轉為 JSON 陣列字串（單次保養可涵蓋多項目）
+    for row in conn.execute("SELECT id, category FROM records WHERE category IS NOT NULL AND category != ''"):
+        raw = str(row["category"]).strip()
+        if raw and not raw.startswith("["):
+            conn.execute(
+                "UPDATE records SET category=? WHERE id=?",
+                (dump_item_list([raw]), row["id"]),
             )
 
     # 升級 ai_messages 補上 attachments 欄位（儲存上傳圖片與文件清單）

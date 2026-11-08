@@ -1,8 +1,8 @@
-"""保養紀錄模型：實體 + CRUD（支援單次保養多張照片）。"""
+"""保養紀錄模型：實體 + CRUD（支援單次保養多張照片、多項目保養清單）。"""
 from dataclasses import dataclass, field
 from datetime import date
 
-from .database import db, parse_photo_list, dump_photo_list
+from .database import db, parse_photo_list, dump_photo_list, parse_item_list, dump_item_list
 
 
 @dataclass
@@ -11,11 +11,17 @@ class Record:
     vehicle_id: int
     date: str
     odometer: int
-    category: str
     oil_spec: str
     cost: float
+    # 單次保養可涵蓋多項目（如一次換機油＋調胎壓），依勾選順序儲存
+    categories: list[str] = field(default_factory=list)
     photo_names: list[str] = field(default_factory=list)
     notes: str = ""
+
+    @property
+    def category(self) -> str:
+        """向下相容：回傳第一個保養項目（無項目時回傳空字串）。"""
+        return self.categories[0] if self.categories else ""
 
     @property
     def photo_name(self) -> str:
@@ -28,7 +34,8 @@ class Record:
 
     @property
     def label(self) -> str:
-        return f"{self.date}｜{self.category}｜{self.odometer} km"
+        cat_text = "、".join(self.categories) or "未分類"
+        return f"{self.date}｜{cat_text}｜{self.odometer} km"
 
     def to_dict(self) -> dict:
         return {
@@ -37,6 +44,7 @@ class Record:
             "date": self.date,
             "odometer": self.odometer,
             "category": self.category,
+            "categories": list(self.categories),
             "oil_spec": self.oil_spec,
             "cost": self.cost,
             "photo_names": list(self.photo_names),
@@ -52,9 +60,9 @@ def _to_record(row) -> Record:
         vehicle_id=row["vehicle_id"],
         date=row["date"],
         odometer=int(row["odometer"]),
-        category=row["category"] or "",
         oil_spec=row["oil_spec"] or "",
         cost=float(row["cost"] or 0),
+        categories=parse_item_list(row["category"]),
         photo_names=parse_photo_list(row["photo_name"]),
         notes=row["notes"] or "",
     )
@@ -67,6 +75,16 @@ def _resolve_photos_field(fields: dict) -> str:
     if isinstance(raw, list):
         return dump_photo_list(raw)
     return dump_photo_list(parse_photo_list(raw))
+
+
+def _resolve_categories_field(fields: dict) -> str:
+    """優先使用 categories 清單；否則以舊版 category 單一字串（可含、/, 分隔多項）解析。"""
+    if fields.get("categories") is not None:
+        return dump_item_list(fields["categories"])
+    raw = fields.get("category", "")
+    if isinstance(raw, list):
+        return dump_item_list(raw)
+    return dump_item_list(parse_item_list(raw))
 
 
 class RecordModel:
@@ -96,6 +114,7 @@ class RecordModel:
     @staticmethod
     def create(fields: dict) -> int:
         photo_col = _resolve_photos_field(fields)
+        cat_col = _resolve_categories_field(fields)
         with db() as conn:
             cur = conn.execute(
                 "INSERT INTO records (vehicle_id, date, odometer, category, oil_spec, cost, photo_name, notes) "
@@ -104,7 +123,7 @@ class RecordModel:
                     fields["vehicle_id"],
                     fields["date"],
                     int(fields["odometer"]),
-                    fields.get("category", ""),
+                    cat_col,
                     fields.get("oil_spec", ""),
                     float(fields.get("cost", 0)),
                     photo_col,
@@ -116,6 +135,7 @@ class RecordModel:
     @staticmethod
     def update(record_id: int, fields: dict) -> None:
         photo_col = _resolve_photos_field(fields)
+        cat_col = _resolve_categories_field(fields)
         with db() as conn:
             conn.execute(
                 "UPDATE records SET vehicle_id=?, date=?, odometer=?, category=?, oil_spec=?, cost=?, "
@@ -124,7 +144,7 @@ class RecordModel:
                     fields["vehicle_id"],
                     fields["date"],
                     int(fields["odometer"]),
-                    fields.get("category", ""),
+                    cat_col,
                     fields.get("oil_spec", ""),
                     float(fields.get("cost", 0)),
                     photo_col,
@@ -176,7 +196,7 @@ def compute_due_items(
 
         last = None
         for r in records:
-            if r.category != cat:
+            if cat not in r.categories:
                 continue
             if last is None or (r.odometer, r.date) > (last.odometer, last.date):
                 last = r

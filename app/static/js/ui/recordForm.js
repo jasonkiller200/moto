@@ -182,15 +182,60 @@ export function renderQuickPartsChips() {
   });
 }
 
+// 保養項目清單（勾選式）：一次保養做幾項就勾幾項；清單以車輛設定為主，編輯時補上該紀錄的項目
+function renderCategoryChecklist(selectedCats = []) {
+  const box = document.getElementById("rec-cat-checklist");
+  if (!box) return;
+  const vehicle = getActiveVehicle();
+  const cats = [...(vehicle?.category_list || [])];
+  (selectedCats || []).forEach((c) => {
+    if (c && !cats.includes(c)) cats.push(c);
+  });
+
+  const selSet = new Set((selectedCats || []).filter(Boolean));
+  if (!cats.length) {
+    box.innerHTML = `<span class="text-muted">此車尚未設定保養項目清單，可先到右上角「🚗 車輛管理」設定</span>`;
+    return;
+  }
+  box.innerHTML = cats
+    .map((c) => {
+      const checked = selSet.has(c);
+      return `
+        <label class="cat-check-item ${checked ? "checked" : ""}">
+          <input type="checkbox" value="${escapeHtml(c)}" ${checked ? "checked" : ""} />
+          <span>${escapeHtml(c)}</span>
+        </label>
+      `;
+    })
+    .join("");
+}
+
+// 收集目前勾選的保養項目（含自訂項目輸入欄）
+function getSelectedCategories() {
+  const checked = Array.from(
+    document.querySelectorAll('#rec-cat-checklist input[type="checkbox"]:checked')
+  )
+    .map((i) => i.value.trim())
+    .filter(Boolean);
+  const custom = (document.getElementById("rec-cat-custom")?.value || "").trim();
+  if (custom && !checked.includes(custom)) checked.push(custom);
+  return checked;
+}
+
 export function applyPartToRecordForm(part) {
-  const categorySelect = document.getElementById("f-category");
   const specInput = document.getElementById("f-spec");
   const costInput = document.getElementById("f-cost");
 
-  if (part.category && categorySelect) {
-    const exists = Array.from(categorySelect.options).some((o) => o.value === part.category);
-    if (exists) {
-      categorySelect.value = part.category;
+  // 零件對應的保養項目自動勾選（清單沒有該項目時改填進自訂項目欄）
+  if (part.category) {
+    const box = document.getElementById("rec-cat-checklist");
+    const cb = box?.querySelector(`input[type="checkbox"][value="${CSS.escape(part.category)}"]`);
+    if (cb) {
+      cb.checked = true;
+      cb.closest(".cat-check-item")?.classList.add("checked");
+    } else {
+      const custom = document.getElementById("rec-cat-custom");
+      if (custom && !custom.value.trim()) custom.value = part.category;
     }
   }
 
@@ -223,7 +268,6 @@ export function syncRecordFormForActiveVehicle(resetValues = true) {
   const vehicleSelect = document.getElementById("f-vehicle");
   const badge = document.getElementById("record-form-vehicle-badge");
   const caption = document.getElementById("f-vehicle-caption");
-  const categorySelect = document.getElementById("f-category");
 
   if (vehicleSelect) {
     vehicleSelect.innerHTML = state.vehicles
@@ -241,16 +285,7 @@ export function syncRecordFormForActiveVehicle(resetValues = true) {
     caption.textContent = `目前車種類型：${vehicle.type}${gearText}`;
   }
 
-  const cats = [...(vehicle.category_list || [])];
-  if (state.editingRecord && state.editingRecord.category && !cats.includes(state.editingRecord.category)) {
-    cats.push(state.editingRecord.category);
-  }
-  if (categorySelect) {
-    categorySelect.innerHTML = cats
-      .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
-      .join("");
-  }
-
+  // 保養項目清單在 populate / reset 時依「編輯中的紀錄」或「車輛預設」渲染
   renderQuickPartsChips();
 
   if (state.editingRecord && state.editingRecord.vehicle_id === vehicle.id) {
@@ -271,10 +306,9 @@ function resetFormToVehicleDefaults(vehicle) {
 
   document.getElementById("f-date").value = todayIsoString();
   document.getElementById("f-odometer").value = state.stats.latest_odometer || 0;
-  const categorySelect = document.getElementById("f-category");
-  if (categorySelect && vehicle.category_list?.length) {
-    categorySelect.value = vehicle.category_list[0];
-  }
+  // 預設勾選第一項（使用者可取消或增減勾選）
+  renderCategoryChecklist(vehicle.category_list?.length ? [vehicle.category_list[0]] : []);
+  if (document.getElementById("rec-cat-custom")) document.getElementById("rec-cat-custom").value = "";
   document.getElementById("f-spec").value = vehicle.default_spec || "";
   document.getElementById("f-cost").value = 0;
   document.getElementById("f-notes").value = "";
@@ -291,7 +325,8 @@ function populateFormWithRecord(rec) {
 
   document.getElementById("f-date").value = rec.date;
   document.getElementById("f-odometer").value = rec.odometer;
-  document.getElementById("f-category").value = rec.category;
+  renderCategoryChecklist(rec.categories || (rec.category ? [rec.category] : []));
+  if (document.getElementById("rec-cat-custom")) document.getElementById("rec-cat-custom").value = "";
   document.getElementById("f-spec").value = rec.oil_spec || "";
   document.getElementById("f-cost").value = rec.cost ?? 0;
   document.getElementById("f-notes").value = rec.notes || "";
@@ -319,7 +354,7 @@ async function handleFormSubmit(e) {
   const vehicleId = Number(document.getElementById("f-vehicle").value);
   const dateVal = document.getElementById("f-date").value;
   const odometerVal = document.getElementById("f-odometer").value;
-  const categoryVal = document.getElementById("f-category").value;
+  const catList = getSelectedCategories();
   const specVal = document.getElementById("f-spec").value;
   const costVal = document.getElementById("f-cost").value;
   const notesVal = document.getElementById("f-notes").value;
@@ -329,11 +364,16 @@ async function handleFormSubmit(e) {
     return;
   }
 
+  if (!catList.length) {
+    showToast("請至少勾選一個保養項目", "error");
+    return;
+  }
+
   const formData = new FormData();
   formData.append("vehicle_id", String(vehicleId));
   formData.append("date", dateVal);
   formData.append("odometer", String(odometerVal || 0));
-  formData.append("category", categoryVal || "");
+  formData.append("categories", JSON.stringify(catList));
   formData.append("oil_spec", specVal || "");
   formData.append("cost", String(costVal || 0));
   formData.append("notes", notesVal || "");

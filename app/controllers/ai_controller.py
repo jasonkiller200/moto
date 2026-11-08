@@ -141,19 +141,20 @@ def get_vehicle_maintenance_records(vehicle_id: int, limit: int = 30) -> str:
     records = RecordModel.for_vehicle(vehicle.id)
     latest_odo = RecordModel.latest_odometer(vehicle.id) or 0
 
-    # 計算各保養分類最後一次施工的里程與日期
+    # 計算各保養分類最後一次施工的里程與日期（多項目紀錄會同時更新其涵蓋的每一個項目）
     last_by_category: dict[str, dict[str, Any]] = {}
     for r in records:  # records 已依 odometer DESC, date DESC 排序
-        cat = (r.category or "未分類").strip()
-        if cat not in last_by_category:
-            last_by_category[cat] = {
-                "last_date": r.date,
-                "last_odometer_km": r.odometer,
-                "km_since_last_service": max(0, latest_odo - r.odometer),
-                "last_spec": r.oil_spec,
-                "last_cost": r.cost,
-                "last_notes": r.notes,
-            }
+        for raw_cat in (r.categories or ["未分類"]):
+            cat = (raw_cat or "未分類").strip() or "未分類"
+            if cat not in last_by_category:
+                last_by_category[cat] = {
+                    "last_date": r.date,
+                    "last_odometer_km": r.odometer,
+                    "km_since_last_service": max(0, latest_odo - r.odometer),
+                    "last_spec": r.oil_spec,
+                    "last_cost": r.cost,
+                    "last_notes": r.notes,
+                }
 
     sliced = records[: max(1, int(limit or 30))]
     return json.dumps({
@@ -168,6 +169,7 @@ def get_vehicle_maintenance_records(vehicle_id: int, limit: int = 30) -> str:
                 "date": r.date,
                 "odometer_km": r.odometer,
                 "category": r.category,
+                "categories": r.categories,
                 "oil_or_part_spec": r.oil_spec,
                 "cost_twd": r.cost,
                 "notes": r.notes,
@@ -221,7 +223,7 @@ def search_garage_history(keyword: str) -> str:
     matched_parts = []
     for v in VehicleModel.all():
         for r in RecordModel.for_vehicle(v.id):
-            haystack = f"{r.category} {r.oil_spec} {r.notes} {r.date}".lower()
+            haystack = f"{' '.join(r.categories)} {r.oil_spec} {r.notes} {r.date}".lower()
             if kw in haystack:
                 matched_records.append({
                     "vehicle_id": v.id,
@@ -229,6 +231,7 @@ def search_garage_history(keyword: str) -> str:
                     "date": r.date,
                     "odometer_km": r.odometer,
                     "category": r.category,
+                    "categories": r.categories,
                     "spec": r.oil_spec,
                     "cost_twd": r.cost,
                     "notes": r.notes,
@@ -591,20 +594,21 @@ class AiController:
         cat_summary_lines = []
         seen_cats = set()
         for r in records:
-            cat = (r.category or "未分類").strip()
-            if cat not in seen_cats:
-                seen_cats.add(cat)
-                diff_km = max(0, latest_odo - r.odometer)
-                cat_summary_lines.append(
-                    f"  - 【{cat}】最後保養：{r.date} @ {r.odometer:,} km "
-                    f"（距今已行駛 {diff_km:,} km）｜規格：{r.oil_spec or '未填'}｜花費：${r.cost:g}"
-                )
+            for raw_cat in (r.categories or ["未分類"]):
+                cat = (raw_cat or "未分類").strip() or "未分類"
+                if cat not in seen_cats:
+                    seen_cats.add(cat)
+                    diff_km = max(0, latest_odo - r.odometer)
+                    cat_summary_lines.append(
+                        f"  - 【{cat}】最後保養：{r.date} @ {r.odometer:,} km "
+                        f"（距今已行駛 {diff_km:,} km）｜規格：{r.oil_spec or '未填'}｜花費：${r.cost:g}"
+                    )
 
         recent_lines = []
         for r in records[:20]:
             note_part = f"｜備註：{r.notes}" if r.notes else ""
             recent_lines.append(
-                f"  - {r.date} | {r.odometer:,} km | {r.category} | 規格：{r.oil_spec or '-'} | ${r.cost:g}{note_part}"
+                f"  - {r.date} | {r.odometer:,} km | {'、'.join(r.categories) or '未分類'} | 規格：{r.oil_spec or '-'} | ${r.cost:g}{note_part}"
             )
 
         part_lines = []

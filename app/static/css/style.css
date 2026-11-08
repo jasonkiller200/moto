@@ -2641,3 +2641,122 @@ body {
   font-size: 0.75rem;
   color: var(--text-muted);
 }
+
+/* ===== Batch 3：保養項目多選清單（一次保養做幾項就勾幾項） ===== */
+.cat-checklist {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cat-check-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  user-select: none;
+}
+
+.cat-check-item:hover {
+  border-color: var(--accent-cyan-border);
+  color: var(--text-main);
+}
+
+.cat-check-item.checked {
+  border-color: var(--accent-cyan);
+  background: var(--accent-cyan-soft);
+  color: var(--text-main);
+}
+
+.cat-check-item input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  accent-color: var(--accent-cyan);
+  cursor: pointer;
+}
+
+.cat-check-item span {
+  flex: 1;
+  word-break: break-all;
+}
+
+.cat-custom-row {
+  margin-top: 4px;
+}
+
+/* ===== Batch 3：保養履歷列點擊展開明細 ===== */
+#records-tbody tr.record-main-row {
+  cursor: pointer;
+}
+
+.rec-row-caret {
+  display: inline-block;
+  margin-right: 6px;
+  font-size: 0.7rem;
+  color: var(--accent-cyan);
+  transition: transform 0.15s ease;
+}
+
+.rec-row-caret.open {
+  transform: rotate(90deg);
+}
+
+.rec-detail-row > td {
+  background: var(--bg-header-surface);
+  border-top: 1px dashed var(--accent-cyan-border);
+  padding: 14px 16px;
+}
+
+.rec-detail {
+  display: grid;
+  gap: 10px;
+}
+
+.rec-detail-section {
+  font-size: 0.85rem;
+  line-height: 1.8;
+  color: var(--text-secondary);
+}
+
+.rec-detail-label {
+  display: inline-block;
+  margin-right: 8px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.rec-detail-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.rec-detail-photos img {
+  width: 76px;
+  height: 76px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  cursor: zoom-in;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.rec-detail-photos img:hover {
+  transform: scale(1.06);
+  border-color: var(--accent-cyan);
+}
+
+.rec-detail-notes {
+  white-space: pre-wrap;
+  word-break: break-word;
+}

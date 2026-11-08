@@ -72,7 +72,7 @@
         <td>{{ loop.index }}</td>
         <td>{{ r.date }}</td>
         <td class="num">{{ "{:,}".format(r.odometer) }}</td>
-        <td>{{ r.category or "—" }}</td>
+        <td>{{ (r.categories | join("、")) or "—" }}</td>
         <td>{{ r.oil_spec or "—" }}</td>
         <td class="num">{{ "{:,.1f}".format(r.cost) }}</td>
         <td>{{ r.notes or "" }}</td>
