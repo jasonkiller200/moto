@@ -1,18 +1,22 @@
 """頂級黑手智慧車庫管理系統 — Flask MVC 應用程式工廠。"""
 from flask import Flask, request
 
+from .controllers import AiController
 from .models import init_db
 from .views import api_bp, page_bp
 
 
 def create_app() -> Flask:
     init_db()
+    # 重啟後把上次仍 pending 的 AI 背景任務標記為 lost（前端得以顯示「AI 回覆遺失」而非 404）
+    AiController.mark_stale_jobs_lost()
     app = Flask(__name__, template_folder="templates", static_folder="static")
     # 支援單次上傳多張高畫質手機照片（上限 64MB）
     app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024
-    app.config["JSON_AS_ASCII"] = False
     app.config["TEMPLATES_AUTO_RELOAD"] = True
     app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+    # Flask 3：JSON 輸出保留中文（舊 config["JSON_AS_ASCII"] 在 Flask 3 已失效）
+    app.json.ensure_ascii = False
 
     @app.after_request
     def _disable_stale_cache(response):

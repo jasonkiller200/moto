@@ -5,6 +5,15 @@ import re
 from config import MEDIA_DIR
 from ..models import RecordModel, Record
 
+# 保養照片／零件照片僅允許圖片格式（防範上傳 .html/.svg 等可執行內容造成儲存型 XSS）
+ALLOWED_MEDIA_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"}
+
+
+def _check_media_extension(orig_name: str) -> None:
+    ext = os.path.splitext(orig_name or "")[1].lower()
+    if ext not in ALLOWED_MEDIA_EXTS:
+        raise ValueError(f"不支援的檔案類型「{orig_name}」（僅限圖片 JPG / PNG / WebP / BMP / GIF）")
+
 
 def safe_filename(name: str) -> str:
     """去掉路徑分隔符與特殊字元，避免檔名注入與奇怪字元。"""
@@ -34,6 +43,7 @@ def save_uploaded_file(file_obj, prefix: str) -> str | None:
     orig_name = getattr(file_obj, "filename", None) or getattr(file_obj, "name", None) or ""
     if not orig_name:
         return None
+    _check_media_extension(orig_name)
     target_name = unique_media_name(prefix, orig_name)
     target_path = os.path.join(MEDIA_DIR, target_name)
     if hasattr(file_obj, "save") and callable(file_obj.save):

@@ -144,10 +144,20 @@ export function switchSubTab(tabName) {
   document.getElementById("btn-open-add-part")?.classList.toggle("hidden", tabName !== "parts");
 }
 
+// 請求序列號：快速切換車輛時丟棄過期回應，避免較慢回傳的舊車資料覆蓋新車 state
+let dashboardSeq = 0;
+
+function isStaleDashboardRequest(mySeq, vid) {
+  return mySeq !== dashboardSeq || vid !== state.activeVehicleId;
+}
+
 async function loadActiveVehicleDashboard(resetFormValues = true) {
   if (!state.activeVehicleId) return;
+  const vid = state.activeVehicleId;
+  const mySeq = ++dashboardSeq;
   try {
-    const data = await api.getVehicleDashboard(state.activeVehicleId);
+    const data = await api.getVehicleDashboard(vid);
+    if (isStaleDashboardRequest(mySeq, vid)) return; // 過期回應，直接丟棄
     state.records = data.records || [];
     state.parts = data.parts || [];
     state.stats = data.stats || { total_records: 0, total_cost: 0, latest_odometer: 0, total_parts: 0 };
@@ -167,6 +177,7 @@ async function loadActiveVehicleDashboard(resetFormValues = true) {
     syncRecordFormForActiveVehicle(resetFormValues);
     syncAiAssistantVehicleHeader();
   } catch (err) {
+    if (isStaleDashboardRequest(mySeq, vid)) return; // 過期請求的錯誤不再干擾新車
     showToast(err.message || "載入車輛資料失敗", "error");
   }
 }
@@ -260,7 +271,27 @@ async function initApp() {
     switchSubTab("parts");
   });
 
-  await refreshBootstrapAndSelect();
+  // 開頁時區網斷線 / 主機未啟動：顯示錯誤卡 + 重試，而非永遠卡在「載入中...」
+  document.getElementById("btn-retry-bootstrap")?.addEventListener("click", () => {
+    document.getElementById("bootstrap-error-card")?.classList.add("hidden");
+    refreshBootstrapAndSelect().catch((e2) => showBootstrapError(e2));
+  });
+
+  try {
+    await refreshBootstrapAndSelect();
+  } catch (err) {
+    showBootstrapError(err);
+  }
+}
+
+function showBootstrapError(err) {
+  const card = document.getElementById("bootstrap-error-card");
+  if (!card) return;
+  const msgEl = document.getElementById("bootstrap-error-msg");
+  if (msgEl) {
+    msgEl.textContent = `⚠️ ${err?.message || "無法載入車庫資料，請確認車庫主機是否啟動"}（可檢查 Wi-Fi 是否連在區網、或重新整理頁面）`;
+  }
+  card.classList.remove("hidden");
 }
 
 document.addEventListener("DOMContentLoaded", initApp);

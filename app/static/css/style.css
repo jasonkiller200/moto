@@ -207,6 +207,31 @@ body {
   gap: 16px;
 }
 
+/* 開頁載入失敗（區網斷線 / 主機未啟動）提示卡 */
+.bootstrap-error-card {
+  background: var(--accent-red-soft);
+  border: 1px solid var(--accent-red-border);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+  box-shadow: var(--shadow-md);
+}
+.bootstrap-error-card p {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--accent-red-hover);
+  max-width: 560px;
+  line-height: 1.6;
+}
+.bootstrap-error-card .btn {
+  min-width: 160px;
+}
+
 .vehicle-hero-bar {
   background: var(--bg-card);
   border: 1px solid var(--border-color);

@@ -15,6 +15,10 @@ from config import DB_PATH, MEDIA_DIR, DEFAULT_VEHICLES, CATEGORY_PRESETS, DEFAU
 @contextmanager
 def db():
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    # 先設 busy_timeout，再切 WAL（切 journal_mode 瞬間需獨佔，可等待其他連線釋放）
+    conn.execute("PRAGMA busy_timeout=5000")
+    # WAL 讓「讀」與「寫」可並行（Flask threaded + AI 背景執行緒併發時避免 database is locked）
+    conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
     try:
@@ -128,6 +132,18 @@ CREATE TABLE IF NOT EXISTS ai_messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ai_messages_session ON ai_messages (session_id, id ASC);
+
+-- AI 背景任務狀態持久化：服務重啟後，殘留 pending 的 job 可標記為 lost（前端顯示「AI 回覆遺失」而非無所適從）
+CREATE TABLE IF NOT EXISTS ai_jobs (
+    job_id TEXT PRIMARY KEY,
+    session_id INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    finished_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_jobs_session ON ai_jobs (session_id, created_at DESC);
 """
 
 VEHICLES_TABLE = """
@@ -232,6 +248,11 @@ def _migrate(conn) -> None:
     mcols = {r[1] for r in conn.execute("PRAGMA table_info(ai_messages)")}
     if mcols and "attachments" not in mcols:
         conn.execute("ALTER TABLE ai_messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
+
+    # 上述 records 表「重建」會把舊索引一併 drop 掉（SQLite 重建表不會自動保留索引），
+    # 故於遷移結束後補建，避免 dashboard 全表掃描。
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_records_vehicle ON records (vehicle_id, odometer)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_parts_vehicle ON parts (vehicle_id, category)")
 
 
 

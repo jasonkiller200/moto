@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/style.css?v=13" />
+  <link rel="stylesheet" href="/static/css/style.css?v=14" />
 </head>
 <body>
   <!-- 頂部導覽列 -->
@@ -40,6 +40,12 @@
 
   <!-- 主內容區（100% 全寬度單欄儀表板） -->
   <main class="workspace">
+    <!-- 開頁載入失敗（區網斷線 / 車庫主機未啟動）提示卡 -->
+    <div id="bootstrap-error-card" class="bootstrap-error-card hidden" role="alert">
+      <p id="bootstrap-error-msg">⚠️ 無法載入車庫資料</p>
+      <button type="button" id="btn-retry-bootstrap" class="btn btn-primary">🔄 重新連線</button>
+    </div>
+
     <!-- 車輛資訊與快捷操作橫幅 -->
     <section class="vehicle-hero-bar">
       <div class="vehicle-hero-info">
@@ -649,6 +655,6 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- 模組化 ES6 JavaScript 入口 -->
-  <script type="module" src="/static/js/main.js?v=13"></script>
+  <script type="module" src="/static/js/main.js?v=14"></script>
 </body>
 </html>

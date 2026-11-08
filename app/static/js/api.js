@@ -2,8 +2,24 @@
  * API 封裝模組：負責與後端 Flask REST API 通訊
  */
 
+// 單一請求逾時（含大照片上傳與 AI 啟動），避免斷線時 fetch 永遠 pending
+const REQUEST_TIMEOUT_MS = 60000;
+
 async function requestJson(url, options = {}) {
-  const res = await fetch(url, options);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(url, { ...options, signal: ctrl.signal });
+  } catch (err) {
+    // fetch 本身的網路層錯誤（斷線 / 主機關機 / 逾時），轉為清楚的中文提示
+    if (err && err.name === "AbortError") {
+      throw new Error("請求逾時，請確認車庫主機連線是否正常");
+    }
+    throw new Error("網路連線中斷，請確認 Wi-Fi 是否連在區網、車庫主機是否啟動");
+  } finally {
+    clearTimeout(timer);
+  }
   let data = {};
   try {
     data = await res.json();

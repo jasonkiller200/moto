@@ -236,7 +236,12 @@ def create_part(vehicle_id: int):
         "reference_price": form.get("reference_price") or 0,
         "notes": form.get("notes", ""),
     }
-    part, err = PartController.save(vehicle_id=vehicle_id, data=data, photos=photos)
+    try:
+        part, err = PartController.save(vehicle_id=vehicle_id, data=data, photos=photos)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"儲存失敗：{e}"}), 500
     if err:
         return jsonify({"error": err}), 400
 
@@ -265,13 +270,18 @@ def update_part(part_id: int):
         "reference_price": form.get("reference_price") if form.get("reference_price") is not None else existing.reference_price,
         "notes": form.get("notes", existing.notes),
     }
-    part, err = PartController.save(
-        vehicle_id=vehicle_id,
-        data=data,
-        photos=photos,
-        edit_id=part_id,
-        keep_photos=keep_photos,
-    )
+    try:
+        part, err = PartController.save(
+            vehicle_id=vehicle_id,
+            data=data,
+            photos=photos,
+            edit_id=part_id,
+            keep_photos=keep_photos,
+        )
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"更新失敗：{e}"}), 500
     if err:
         return jsonify({"error": err}), 400
 

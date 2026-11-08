@@ -483,6 +483,10 @@ async function waitForJobResult(jobId) {
       if (job.status === "error") {
         throw new Error(job.error || "AI 引擎執行失敗");
       }
+      // 服務重啟後殘留的 pending job（後端已標記為 lost）
+      if (job.status === "lost") {
+        throw new Error(job.error || "AI 回覆遺失（服務重啟中斷），請重新提問。");
+      }
     } catch (err) {
       if (jobIsFatalError(err)) {
         throw err;
@@ -498,10 +502,13 @@ async function waitForJobResult(jobId) {
 
 function jobIsFatalError(err) {
   const msg = String(err?.message || "");
+  // 網路層暫斷（含 api.js 轉譯後的中文訊息）視為可重試，不立即終止輪詢
   return (
     !msg.includes("Failed to fetch") &&
     !msg.includes("Load failed") &&
-    !msg.includes("NetworkError")
+    !msg.includes("NetworkError") &&
+    !msg.includes("網路連線中斷") &&
+    !msg.includes("請求逾時")
   );
 }
 

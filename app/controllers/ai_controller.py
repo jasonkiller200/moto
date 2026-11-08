@@ -62,6 +62,9 @@ if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
 _JOBS_LOCK = threading.Lock()
 _CHAT_JOBS: dict[str, dict[str, Any]] = {}
 
+# SDK 單輪對話逾時（秒）：harness/WebSocket 卡死時取消並回收子程序，避免永久洩漏
+SDK_CHAT_TIMEOUT_SECONDS = 180
+
 
 def _now_str() -> str:
     return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -806,12 +809,12 @@ class AiController:
 
         executed_tools = ["載入車庫即時快照"]
         attachment_instructions = ""
-        has_binary_media = False
+        copied_files: list[str] = []
 
         if attachments:
             att_lines = []
             for att in attachments:
-                abs_path = os.path.abspath(
+                src_path = os.path.abspath(
                     att.get("abs_path") or os.path.join(MEDIA_DIR, att.get("filename", ""))
                 )
                 orig_name = att.get("original_name", "檔案")
@@ -821,9 +824,9 @@ class AiController:
                 if label not in executed_tools:
                     executed_tools.append(label)
 
-                if ext in TEXT_INLINE_EXTS and os.path.isfile(abs_path):
+                if ext in TEXT_INLINE_EXTS and os.path.isfile(src_path):
                     try:
-                        with open(abs_path, "r", encoding="utf-8", errors="replace") as f:
+                        with open(src_path, "r", encoding="utf-8", errors="replace") as f:
                             text_snippet = f.read(16000)
                         att_lines.append(
                             f"- 文字文件【{orig_name}】內容如下：\n```\n{text_snippet}\n```"
@@ -832,7 +835,19 @@ class AiController:
                     except Exception:
                         pass
 
-                has_binary_media = True
+                # 二進位媒體（圖片/PDF）：複製進本 job 專屬的空 workspace（即 CLI 的 cwd），
+                # agent 僅能讀到本次附件，不需 --add-dir 授權整個資料夾，也不需
+                # --dangerously-skip-permissions 自動核准所有權限（防範上傳文件內嵌指令
+                # 觸發任意命令執行，prompt injection → 主機代碼執行）。
+                saved_name = os.path.basename(att.get("filename") or os.path.basename(src_path))
+                ws_path = os.path.join(EMPTY_CLI_WS_DIR, saved_name)
+                try:
+                    shutil.copy2(src_path, ws_path)
+                    copied_files.append(ws_path)
+                except OSError as copy_exc:
+                    logger.warning("複製附件至 CLI workspace 失敗 (%s): %s", orig_name, copy_exc)
+                abs_path = ws_path if os.path.isfile(ws_path) else src_path
+
                 kind_str = "圖片檔案" if is_img else "文件檔案 (PDF)"
                 att_lines.append(
                     f"- {kind_str}【{orig_name}】：完整路徑為 `{abs_path}`（請務必先檢視讀取此檔案內容以進行辨識與診斷）"
@@ -862,13 +877,9 @@ class AiController:
             "--effort",
             "low",
         ]
-
-        if has_binary_media:
-            cmd.extend([
-                "--add-dir",
-                os.path.abspath(MEDIA_DIR),
-                "--dangerously-skip-permissions",
-            ])
+        # 安全原則：不傳 --dangerously-skip-permissions（自動核准所有權限＝任意命令執行面）、
+        # 也不傳 --add-dir 授權整個 MEDIA_DIR；附件已複製進 cwd（空 workspace），
+        # 非互動 -p 模式下 workspace 外的權限請求會被自動拒絕。
 
         run_kwargs: dict[str, Any] = {
             "cwd": EMPTY_CLI_WS_DIR,
@@ -881,7 +892,15 @@ class AiController:
         if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
             run_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
 
-        proc = subprocess.run(cmd, **run_kwargs)
+        try:
+            proc = subprocess.run(cmd, **run_kwargs)
+        finally:
+            # 清理本次複製進 workspace 的附件，避免堆積
+            for p in copied_files:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
 
         if proc.returncode != 0:
             err_msg = (proc.stderr or proc.stdout or "").strip()
@@ -967,17 +986,27 @@ class AiController:
         try:
             res: dict[str, Any] | None = None
             if engine_mode == "sdk" and api_key:
-                res = asyncio.run(
-                    cls._run_sdk_agent_async(
-                        message=user_msg,
-                        vehicle_id=resolved_vid,
-                        api_key=api_key,
-                        model_name=model_name,
-                        conversation_id=effective_conv_id,
-                        prior_messages=prior_messages,
-                        attachments=att_list,
+                # wait_for 逾時會 cancel 內部 task，async with Agent 正常退出時會 kill localharness 子程序，
+                # 避免 harness 卡死時執行緒 + 子程序永久洩漏、job 永遠停在 running
+                try:
+                    res = asyncio.run(
+                        asyncio.wait_for(
+                            cls._run_sdk_agent_async(
+                                message=user_msg,
+                                vehicle_id=resolved_vid,
+                                api_key=api_key,
+                                model_name=model_name,
+                                conversation_id=effective_conv_id,
+                                prior_messages=prior_messages,
+                                attachments=att_list,
+                            ),
+                            timeout=SDK_CHAT_TIMEOUT_SECONDS,
+                        )
                     )
-                )
+                except (asyncio.TimeoutError, TimeoutError):
+                    raise RuntimeError(
+                        f"AI 引擎回應逾時（{SDK_CHAT_TIMEOUT_SECONDS} 秒）：可能為檔案辨識耗時過長或網路不穩，請稍後重試。"
+                    )
             elif engine_mode == "cli" or (not api_key and cls._find_agy_cli()):
                 res = cls._run_cli_fallback(
                     message=user_msg,
@@ -1059,6 +1088,10 @@ class AiController:
                 "error": None,
             }
 
+        # 持久化 job 狀態：服務重啟後殘留的 pending 可被標記為 lost，
+        # 前端輪詢時顯示「AI 回覆遺失，請重試」而非 404 卡死
+        cls._start_job_in_db(job_id, active_session_id)
+
         def _worker():
             try:
                 res = cls.chat(
@@ -1072,12 +1105,14 @@ class AiController:
                     if job_id in _CHAT_JOBS:
                         _CHAT_JOBS[job_id]["status"] = "done"
                         _CHAT_JOBS[job_id]["result"] = res
+                cls._finish_job_in_db(job_id, "done")
             except Exception as exc:
                 logger.exception("AI 背景診斷任務失敗 (job_id=%s)", job_id)
                 with _JOBS_LOCK:
                     if job_id in _CHAT_JOBS:
                         _CHAT_JOBS[job_id]["status"] = "error"
                         _CHAT_JOBS[job_id]["error"] = str(exc)
+                cls._finish_job_in_db(job_id, "error", str(exc))
 
         t = threading.Thread(target=_worker, daemon=True)
         t.start()
@@ -1088,10 +1123,66 @@ class AiController:
             "status": "running",
         }
 
+    @staticmethod
+    def _start_job_in_db(job_id: str, session_id: int) -> None:
+        try:
+            with db() as conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO ai_jobs (job_id, session_id, status, created_at) VALUES (?, ?, 'pending', ?)",
+                    (job_id, int(session_id), _now_str()),
+                )
+        except Exception:
+            logger.exception("AI job pending 狀態寫入 DB 失敗 (job_id=%s)", job_id)
+
+    @staticmethod
+    def _finish_job_in_db(job_id: str, status: str, error: str = "") -> None:
+        try:
+            with db() as conn:
+                conn.execute(
+                    "UPDATE ai_jobs SET status = ?, error = ?, finished_at = ? WHERE job_id = ?",
+                    (status, error or "", _now_str(), job_id),
+                )
+        except Exception:
+            logger.exception("AI job 狀態更新 DB 失敗 (job_id=%s)", job_id)
+
+    @classmethod
+    def mark_stale_jobs_lost(cls) -> None:
+        """服務啟動時呼叫：把上次關機/重啟前仍 pending 的 job 標記為 lost，並清理 7 天前已结束的 job 紀錄。"""
+        try:
+            cutoff = (datetime.datetime.now() - datetime.timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+            with db() as conn:
+                conn.execute(
+                    "UPDATE ai_jobs SET status = 'lost', error = 'AI 回覆遺失（服務重啟中斷），請重新提問。', finished_at = ? WHERE status = 'pending'",
+                    (_now_str(),),
+                )
+                conn.execute(
+                    "DELETE FROM ai_jobs WHERE status IN ('done', 'error', 'lost') AND created_at < ?",
+                    (cutoff,),
+                )
+        except Exception:
+            logger.exception("AI stale job 清理失敗")
+
     @classmethod
     def get_job_status(cls, job_id: str) -> dict[str, Any] | None:
         with _JOBS_LOCK:
             job = _CHAT_JOBS.get(job_id)
-            if not job:
-                return None
-            return dict(job)
+            if job:
+                return dict(job)
+        # 記憶體中沒有（已過期或服務重啟過）：回退查 DB 持久化狀態
+        try:
+            with db() as conn:
+                row = conn.execute(
+                    "SELECT session_id, status, error FROM ai_jobs WHERE job_id = ?",
+                    (job_id,),
+                ).fetchone()
+        except Exception:
+            return None
+        if not row:
+            return None
+        return {
+            "job_id": job_id,
+            "session_id": row["session_id"],
+            "status": row["status"],
+            "result": None,
+            "error": row["error"] or "",
+        }
