@@ -87,6 +87,10 @@ function renderVehicleHeroBar() {
 
   if (metaRowEl) {
     const items = [];
+    const odo = Number(vehicle.current_odometer || 0);
+    items.push(
+      `<span class="hero-meta-item">⛽ 目前里程：<strong>${odo.toLocaleString()} km</strong> <button type="button" class="btn btn-sm btn-outline" id="btn-update-odo">更新</button></span>`
+    );
     if (vehicle.default_spec) {
       items.push(`<span class="hero-meta-item">🛢️ 預設規格：<strong>${escapeHtml(vehicle.default_spec)}</strong></span>`);
     }
@@ -117,6 +121,44 @@ function renderVehicleHeroBar() {
         }
       });
     });
+
+    // 目前里程：點擊「更新」→ 原地變成數字輸入框，存 / 取消（Enter 存、Esc 取消）
+    const odoBtn = metaRowEl.querySelector("#btn-update-odo");
+    if (odoBtn) {
+      odoBtn.addEventListener("click", () => {
+        const itemEl = odoBtn.closest(".hero-meta-item");
+        if (!itemEl) return;
+        itemEl.innerHTML = `
+          ⛽ 目前里程：
+          <input type="number" min="0" step="1" id="odo-edit-input" class="form-control odo-edit-input" value="${odo}" />
+          <span class="odo-edit-unit">km</span>
+          <button type="button" class="btn btn-sm btn-primary" id="odo-edit-save">存</button>
+          <button type="button" class="btn btn-sm btn-outline" id="odo-edit-cancel">取消</button>`;
+        const inputEl = itemEl.querySelector("#odo-edit-input");
+        inputEl.focus();
+        inputEl.select();
+        const saveOdo = async () => {
+          const val = Number(inputEl.value);
+          if (!Number.isFinite(val) || val < 0) {
+            showToast("里程數需為 0 以上的數字", "error");
+            return;
+          }
+          try {
+            const res = await api.updateVehicleOdometer(vehicle.id, val);
+            showToast(res.message || "已更新目前里程", "success");
+            await loadActiveVehicleDashboard(false); // 重算到期提醒與 KPI
+          } catch (err) {
+            showToast(err.message || "更新里程失敗", "error");
+          }
+        };
+        itemEl.querySelector("#odo-edit-save").addEventListener("click", saveOdo);
+        itemEl.querySelector("#odo-edit-cancel").addEventListener("click", () => renderVehicleHeroBar());
+        inputEl.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") saveOdo();
+          else if (e.key === "Escape") renderVehicleHeroBar();
+        });
+      });
+    }
   }
 }
 

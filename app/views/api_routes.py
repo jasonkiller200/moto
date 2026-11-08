@@ -131,6 +131,25 @@ def delete_vehicle(vehicle_id: int):
     return jsonify({"message": f"已刪除車輛【{vehicle.name}】及其所有紀錄與零件資料"})
 
 
+@api_bp.route("/vehicles/<int:vehicle_id>/odometer", methods=["PUT"])
+def update_vehicle_odometer(vehicle_id: int):
+    """更新車輛「目前里程」（獨立於保養紀錄，供到期提醒計算基準）。"""
+    payload = request.get_json(silent=True) or {}
+    try:
+        odometer = int(payload.get("odometer"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "里程數格式不正確"}), 400
+    if odometer < 0:
+        return jsonify({"error": "里程數不能為負數"}), 400
+    vehicle = VehicleModel.set_current_odometer(vehicle_id, odometer)
+    if not vehicle:
+        return jsonify({"error": "找不到該車輛"}), 404
+    return jsonify({
+        "message": f"⛽ 已更新【{vehicle.name}】目前里程：{odometer:,} km",
+        "vehicle": vehicle.to_dict(),
+    })
+
+
 @api_bp.route("/vehicles/<int:vehicle_id>/dashboard", methods=["GET"])
 def vehicle_dashboard(vehicle_id: int):
     """取得單一車輛的完整保養履歷、常用原廠零件庫與累計統計。"""
@@ -140,7 +159,8 @@ def vehicle_dashboard(vehicle_id: int):
 
     records = RecordModel.for_vehicle(vehicle_id)
     parts = PartModel.for_vehicle(vehicle_id)
-    latest_odo = RecordModel.latest_odometer(vehicle_id) or 0
+    # 目前里程 = max(最近保養紀錄里程, 車輛手動維護的目前里程)
+    latest_odo = max(RecordModel.latest_odometer(vehicle_id) or 0, vehicle.current_odometer or 0)
     total_cost = sum(r.cost for r in records)
     due_items = compute_due_items(records, vehicle.maintenance_rules, latest_odo)
 
@@ -195,7 +215,7 @@ def print_vehicle_history(vehicle_id: int):
         vehicle=vehicle,
         records=records,
         total_cost=total_cost,
-        latest_odo=RecordModel.latest_odometer(vehicle_id) or 0,
+        latest_odo=max(RecordModel.latest_odometer(vehicle_id) or 0, vehicle.current_odometer or 0),
         generated_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
     )
 

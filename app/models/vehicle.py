@@ -18,6 +18,8 @@ class Vehicle:
     manufacture_date: str = ""
     issue_date: str = ""
     maintenance_rules: dict = field(default_factory=dict)
+    # 目前里程（可獨立於保養紀錄隨時更新；提醒計算取 max(此值, 最近紀錄里程)）
+    current_odometer: int = 0
 
     def to_dict(self) -> dict:
         return {
@@ -32,6 +34,7 @@ class Vehicle:
             "manufacture_date": self.manufacture_date,
             "issue_date": self.issue_date,
             "maintenance_rules": dict(self.maintenance_rules),
+            "current_odometer": int(self.current_odometer or 0),
         }
 
 
@@ -82,6 +85,7 @@ def _row_to_vehicle(row) -> Vehicle:
         manufacture_date=(row["manufacture_date"] or "") if "manufacture_date" in keys else "",
         issue_date=(row["issue_date"] or "") if "issue_date" in keys else "",
         maintenance_rules=_parse_maintenance_rules(row["maintenance_rules"]) if "maintenance_rules" in keys else {},
+        current_odometer=int(row["current_odometer"] or 0) if "current_odometer" in keys else 0,
     )
 
 
@@ -197,6 +201,18 @@ class VehicleModel:
                         vehicle_id,
                     ),
                 )
+
+    @staticmethod
+    def set_current_odometer(vehicle_id: int, odometer: int) -> Vehicle | None:
+        """更新車輛的「目前里程」（與保養紀錄獨立）；找不到車輛時回傳 None。"""
+        with db() as conn:
+            cur = conn.execute(
+                "UPDATE vehicles SET current_odometer=? WHERE id=?",
+                (max(0, int(odometer)), vehicle_id),
+            )
+            if cur.rowcount == 0:
+                return None
+        return VehicleModel.get(vehicle_id)
 
     @staticmethod
     def photo_names(vehicle_id: int) -> list[str]:

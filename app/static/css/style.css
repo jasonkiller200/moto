@@ -377,6 +377,23 @@ body {
   color: var(--accent-cyan);
 }
 
+/* 目前里程：hero 列內嵌編輯框（點「更新」後原地切換） */
+.odo-edit-input {
+  width: 110px;
+  padding: 2px 8px;
+  font-size: 0.82rem;
+  font-family: var(--font-mono);
+  color: var(--accent-cyan);
+  background: rgba(11, 15, 23, 0.9);
+  border: 1px solid var(--accent-cyan-border);
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+
+.odo-edit-unit {
+  color: var(--text-muted);
+}
+
 .modal-lg {
   max-width: 1120px;
 }

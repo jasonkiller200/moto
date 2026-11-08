@@ -63,6 +63,14 @@ export const api = {
     });
   },
 
+  updateVehicleOdometer(vehicleId, odometer) {
+    return requestJson(`/api/vehicles/${vehicleId}/odometer`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ odometer }),
+    });
+  },
+
   createRecord(vehicleId, formData) {
     return requestJson(`/api/vehicles/${vehicleId}/records`, {
       method: "POST",

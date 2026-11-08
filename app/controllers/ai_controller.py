@@ -107,7 +107,7 @@ def get_fleet_vehicles() -> str:
     for v in vehicles:
         records = RecordModel.for_vehicle(v.id)
         parts = PartModel.for_vehicle(v.id)
-        latest_odo = RecordModel.latest_odometer(v.id) or 0
+        latest_odo = max(RecordModel.latest_odometer(v.id) or 0, v.current_odometer or 0)
         total_cost = round(sum(r.cost for r in records), 1)
         result.append({
             "vehicle_id": v.id,
@@ -139,7 +139,7 @@ def get_vehicle_maintenance_records(vehicle_id: int, limit: int = 30) -> str:
         return json.dumps({"error": f"找不到 vehicle_id={vehicle_id} 的車輛"}, ensure_ascii=False)
 
     records = RecordModel.for_vehicle(vehicle.id)
-    latest_odo = RecordModel.latest_odometer(vehicle.id) or 0
+    latest_odo = max(RecordModel.latest_odometer(vehicle.id) or 0, vehicle.current_odometer or 0)
 
     # 計算各保養分類最後一次施工的里程與日期（多項目紀錄會同時更新其涵蓋的每一個項目）
     last_by_category: dict[str, dict[str, Any]] = {}
@@ -588,7 +588,7 @@ class AiController:
 
         records = RecordModel.for_vehicle(target.id)
         parts = PartModel.for_vehicle(target.id)
-        latest_odo = RecordModel.latest_odometer(target.id) or 0
+        latest_odo = max(RecordModel.latest_odometer(target.id) or 0, target.current_odometer or 0)
         total_cost = round(sum(r.cost for r in records), 1)
 
         cat_summary_lines = []

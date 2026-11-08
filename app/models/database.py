@@ -88,7 +88,8 @@ CREATE TABLE IF NOT EXISTS vehicles (
     engine_number TEXT NOT NULL DEFAULT '',
     manufacture_date TEXT NOT NULL DEFAULT '',
     issue_date TEXT NOT NULL DEFAULT '',
-    maintenance_rules TEXT NOT NULL DEFAULT '{}'
+    maintenance_rules TEXT NOT NULL DEFAULT '{}',
+    current_odometer INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS records (
@@ -289,6 +290,21 @@ def _migrate(conn) -> None:
         conn.execute("ALTER TABLE parts ADD COLUMN stock_qty INTEGER NOT NULL DEFAULT 0")
     if "reorder_point" not in pcols:
         conn.execute("ALTER TABLE parts ADD COLUMN reorder_point INTEGER NOT NULL DEFAULT 0")
+
+    # Batch 4：vehicles 補 current_odometer 欄位（目前里程，可獨立於保養紀錄隨時更新）
+    if "current_odometer" not in vcols:
+        conn.execute("ALTER TABLE vehicles ADD COLUMN current_odometer INTEGER NOT NULL DEFAULT 0")
+
+    # 回填：以該車保養紀錄中的最大里程作為目前里程的初始值
+    conn.execute(
+        """
+        UPDATE vehicles SET current_odometer = (
+            SELECT MAX(odometer) FROM records WHERE records.vehicle_id = vehicles.id
+        )
+        WHERE current_odometer = 0
+        AND EXISTS (SELECT 1 FROM records WHERE records.vehicle_id = vehicles.id)
+        """
+    )
 
     # 回填：舊車輛若尚未有保養間距設定，依其保養項目清單與車種套用預設間距
     for row in conn.execute(
