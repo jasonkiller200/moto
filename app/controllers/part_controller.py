@@ -30,6 +30,11 @@ class PartController:
             reference_price = max(0.0, float(data.get("reference_price") or 0))
         except (TypeError, ValueError):
             return None, "參考單價格式不正確"
+        try:
+            stock_qty = max(0, int(data.get("stock_qty") or 0))
+            reorder_point = max(0, int(data.get("reorder_point") or 0))
+        except (TypeError, ValueError):
+            return None, "庫存數量 / 補貨門檻格式不正確（需為非負整數）"
 
         old = PartModel.get(edit_id) if edit_id is not None else None
         old_photos = list(old.photo_names) if old else []
@@ -64,6 +69,8 @@ class PartController:
             "reference_price": reference_price,
             "photo_names": final_photos,
             "notes": notes,
+            "stock_qty": stock_qty,
+            "reorder_point": reorder_point,
         }
 
         if edit_id is not None and old is not None:

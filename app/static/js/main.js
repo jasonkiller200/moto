@@ -120,6 +120,52 @@ function renderVehicleHeroBar() {
   }
 }
 
+// 保養到期提醒：hero 列下方的狀態 chip（ok / soon / overdue），點擊可跳轉並篩選該項目紀錄
+function renderDueChips() {
+  const el = document.getElementById("hero-due-chips");
+  if (!el) return;
+
+  const items = state.dueItems || [];
+  if (!items.length) {
+    el.innerHTML = "";
+    el.classList.add("hidden");
+    return;
+  }
+  el.classList.remove("hidden");
+
+  el.innerHTML = items
+    .map((it) => {
+      const icon = it.status === "overdue" ? "⚠️" : it.status === "soon" ? "⏰" : "✅";
+      const statusText = it.status === "overdue" ? "已到期" : it.status === "soon" ? "快到期" : "正常";
+      const parts = [];
+      if (it.km_interval > 0) {
+        parts.push(`${it.km_since.toLocaleString()} / ${it.km_interval.toLocaleString()} km`);
+      }
+      if (it.day_interval > 0) {
+        parts.push(`${it.days_since} / ${it.day_interval} 天`);
+      }
+      return `
+        <button type="button" class="due-chip due-chip-${it.status}" data-due-cat="${escapeHtml(it.category)}"
+          title="上次：${it.last_date}（${Number(it.last_odometer).toLocaleString()} km）— 點擊檢視此項目紀錄">
+          ${icon} ${escapeHtml(it.category)}：${escapeHtml(parts.join("・"))}（${statusText}）
+        </button>
+      `;
+    })
+    .join("");
+
+  el.querySelectorAll("[data-due-cat]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const cat = chip.getAttribute("data-due-cat");
+      switchSubTab("records");
+      const sel = document.getElementById("record-filter-category");
+      if (sel) {
+        sel.value = cat;
+        renderRecordList();
+      }
+    });
+  });
+}
+
 function renderKpiStats() {
   const { total_records, total_cost, latest_odometer, total_parts } = state.stats;
   document.getElementById("kpi-records-count").textContent = `${total_records} 次`;
@@ -160,6 +206,7 @@ async function loadActiveVehicleDashboard(resetFormValues = true) {
     if (isStaleDashboardRequest(mySeq, vid)) return; // 過期回應，直接丟棄
     state.records = data.records || [];
     state.parts = data.parts || [];
+    state.dueItems = data.due_items || [];
     state.stats = data.stats || { total_records: 0, total_cost: 0, latest_odometer: 0, total_parts: 0 };
 
     const idx = state.vehicles.findIndex((v) => v.id === data.vehicle.id);
@@ -170,6 +217,7 @@ async function loadActiveVehicleDashboard(resetFormValues = true) {
     renderVehicleTabs();
     renderVehicleHeroBar();
     renderKpiStats();
+    renderDueChips();
     syncRecordFilterOptions();
     renderRecordList();
     syncPartFilterOptions();
@@ -269,6 +317,41 @@ async function initApp() {
   });
   document.getElementById("kpi-parts-card")?.addEventListener("click", () => {
     switchSubTab("parts");
+  });
+
+  // 保養履歷工具列：CSV 匯出 / 列印履歷單
+  document.getElementById("btn-export-csv")?.addEventListener("click", () => {
+    if (state.activeVehicleId) {
+      window.open(`/api/vehicles/${state.activeVehicleId}/records.csv`, "_blank");
+    }
+  });
+  document.getElementById("btn-print-history")?.addEventListener("click", () => {
+    if (state.activeVehicleId) {
+      window.open(`/api/vehicles/${state.activeVehicleId}/print`, "_blank");
+    }
+  });
+
+  // 頂欄：一鍵備份（建立 zip 並直接下載）
+  document.getElementById("btn-backup")?.addEventListener("click", async () => {
+    const btn = document.getElementById("btn-backup");
+    btn.disabled = true;
+    const oldLabel = btn.textContent;
+    btn.textContent = "⏳ 備份中...";
+    try {
+      const res = await api.createBackup();
+      showToast(res.message || "備份完成", "success");
+      const a = document.createElement("a");
+      a.href = `/api/backup/${encodeURIComponent(res.backup.filename)}`;
+      a.download = res.backup.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) {
+      showToast(err.message || "備份失敗", "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = oldLabel;
+    }
   });
 
   // 開頁時區網斷線 / 主機未啟動：顯示錯誤卡 + 重試，而非永遠卡在「載入中...」

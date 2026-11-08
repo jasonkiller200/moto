@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ vehicle.name }}｜保養履歷單</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Inter", sans-serif;
+      color: #111;
+      background: #fff;
+      padding: 24px;
+    }
+    .print-btn {
+      margin-bottom: 16px;
+      padding: 8px 18px;
+      font-size: 14px;
+      cursor: pointer;
+      border: 1px solid #333;
+      border-radius: 6px;
+      background: #f5f5f5;
+    }
+    .print-btn:hover { background: #e8e8e8; }
+    header { border-bottom: 3px solid #111; padding-bottom: 12px; margin-bottom: 16px; }
+    h1 { font-size: 20px; margin-bottom: 8px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 12px; color: #333; }
+    .meta strong { color: #000; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { border: 1px solid #444; padding: 6px 8px; text-align: left; vertical-align: top; }
+    th { background: #f0f0f0; font-weight: 700; white-space: nowrap; }
+    .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    tfoot td { background: #fafafa; font-weight: 700; }
+    .summary { margin-top: 14px; font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px 24px; color: #333; }
+    @media print {
+      .no-print { display: none !important; }
+      body { padding: 0; }
+      @page { margin: 12mm; }
+      th, td { padding: 4px 6px; }
+    }
+  </style>
+</head>
+<body>
+  <button type="button" class="print-btn no-print" onclick="window.print()">🖨️ 列印本履歷單</button>
+
+  <header>
+    <h1>{{ vehicle.name }} — 保養履歷單</h1>
+    <div class="meta">
+      <span>車種：<strong>{{ vehicle.type }}</strong></span>
+      {% if vehicle.license_plate %}<span>車牌：<strong>{{ vehicle.license_plate }}</strong></span>{% endif %}
+      {% if vehicle.engine_number %}<span>引擎號碼：<strong>{{ vehicle.engine_number }}</strong></span>{% endif %}
+      {% if vehicle.manufacture_date %}<span>出廠年月：<strong>{{ vehicle.manufacture_date }}</strong></span>{% endif %}
+      {% if vehicle.issue_date %}<span>發照日期：<strong>{{ vehicle.issue_date }}</strong></span>{% endif %}
+    </div>
+  </header>
+
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>日期</th>
+        <th class="num">里程數 (km)</th>
+        <th>保養項目</th>
+        <th>油品 / 規格</th>
+        <th class="num">花費 (元)</th>
+        <th>備註</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in records %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ r.date }}</td>
+        <td class="num">{{ "{:,}".format(r.odometer) }}</td>
+        <td>{{ r.category or "—" }}</td>
+        <td>{{ r.oil_spec or "—" }}</td>
+        <td class="num">{{ "{:,.1f}".format(r.cost) }}</td>
+        <td>{{ r.notes or "" }}</td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="7" style="text-align:center; padding:18px;">尚無保養紀錄</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td colspan="5" style="text-align:right;">
+          累計（{{ records|length }} 筆｜最新里程 {{ "{:,}".format(latest_odo) }} km）
+        </td>
+        <td class="num">{{ "{:,.1f}".format(total_cost) }}</td>
+        <td></td>
+      </tr>
+    </tfoot>
+  </table>
+
+  <div class="summary">
+    <span>產生時間：{{ generated_at }}</span>
+    <span>來源：頂級黑手智慧車庫管理系統</span>
+  </div>
+</body>
+</html>

@@ -10,6 +10,7 @@ export const state = {
   // 當前選定車輛的儀表板資料
   records: [],
   parts: [],
+  dueItems: [], // 保養到期提醒清單（{category, km_since, days_since, status...}）
   stats: {
     total_records: 0,
     total_cost: 0,

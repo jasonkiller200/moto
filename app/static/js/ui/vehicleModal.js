@@ -9,6 +9,36 @@ import { escapeHtml, showToast } from "./toast.js";
 
 let onVehiclesChangedCallback = null;
 
+/**
+ * 保養間距設定文字 <-> JSON 轉換。
+ * 格式：每行「項目名: 公里間距, 天數間距」（0 表示該維度不提醒），例：
+ *   機油: 5000, 180
+ *   輪胎/胎壓: 10000, 365
+ *   其他: 0, 0
+ */
+function parseIntervalsText(text) {
+  const rules = {};
+  String(text || "")
+    .split(/\r?\n/)
+    .forEach((line) => {
+      const m = line.match(/^(.+?)[:：]\s*([\d,，.\s]*)$/);
+      if (!m) return;
+      const name = m[1].trim();
+      if (!name) return;
+      const nums = m[2].replace(/[，,]/g, " ").split(/\s+/).filter(Boolean);
+      const km = Math.max(0, parseInt(nums[0] || "0", 10) || 0);
+      const days = Math.max(0, parseInt(nums[1] || "0", 10) || 0);
+      rules[name] = { km, days };
+    });
+  return rules;
+}
+
+function formatIntervalsText(rules) {
+  return Object.entries(rules || {})
+    .map(([cat, r]) => `${cat}: ${Number(r.km) || 0}, ${Number(r.days) || 0}`)
+    .join("\n");
+}
+
 export function initVehicleModal({ onVehiclesChanged }) {
   onVehiclesChangedCallback = onVehiclesChanged;
 
@@ -87,6 +117,7 @@ export function initVehicleModal({ onVehiclesChanged }) {
     const catsRaw = document.getElementById("vm-edit-cats").value;
     const spec = document.getElementById("vm-edit-spec").value.trim();
     const hasGearOil = document.getElementById("vm-edit-gear").checked;
+    const intervalsRaw = document.getElementById("vm-edit-intervals")?.value || "";
 
     const categoryList = catsRaw
       .split(/\r?\n/)
@@ -103,6 +134,7 @@ export function initVehicleModal({ onVehiclesChanged }) {
         engine_number: engineNumber,
         manufacture_date: manufactureDate,
         issue_date: issueDate,
+        maintenance_rules: parseIntervalsText(intervalsRaw),
       });
       showToast(res.message || "已更新設定", "success");
       if (onVehiclesChangedCallback) {
@@ -181,6 +213,10 @@ function populateEditVehicleFields(vehicleId) {
   }
   document.getElementById("vm-edit-cats").value = (v.category_list || []).join("\n");
   document.getElementById("vm-edit-spec").value = v.default_spec || "";
+  const intervalsEl = document.getElementById("vm-edit-intervals");
+  if (intervalsEl) {
+    intervalsEl.value = formatIntervalsText(v.maintenance_rules || {});
+  }
 
   const gearCheckbox = document.getElementById("vm-edit-gear");
   gearCheckbox.checked = Boolean(v.has_gear_oil);

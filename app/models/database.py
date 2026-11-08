@@ -9,7 +9,15 @@ import os
 import sqlite3
 from contextlib import contextmanager
 
-from config import DB_PATH, MEDIA_DIR, DEFAULT_VEHICLES, CATEGORY_PRESETS, DEFAULT_SPEC, preset_key
+from config import (
+    DB_PATH,
+    MEDIA_DIR,
+    DEFAULT_VEHICLES,
+    CATEGORY_PRESETS,
+    DEFAULT_SPEC,
+    default_maintenance_rules,
+    preset_key,
+)
 
 
 @contextmanager
@@ -69,7 +77,8 @@ CREATE TABLE IF NOT EXISTS vehicles (
     license_plate TEXT NOT NULL DEFAULT '',
     engine_number TEXT NOT NULL DEFAULT '',
     manufacture_date TEXT NOT NULL DEFAULT '',
-    issue_date TEXT NOT NULL DEFAULT ''
+    issue_date TEXT NOT NULL DEFAULT '',
+    maintenance_rules TEXT NOT NULL DEFAULT '{}'
 );
 
 CREATE TABLE IF NOT EXISTS records (
@@ -97,6 +106,8 @@ CREATE TABLE IF NOT EXISTS parts (
     reference_price REAL NOT NULL DEFAULT 0,
     photo_name TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
+    stock_qty INTEGER NOT NULL DEFAULT 0,
+    reorder_point INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)
 );
 
@@ -249,6 +260,32 @@ def _migrate(conn) -> None:
     if mcols and "attachments" not in mcols:
         conn.execute("ALTER TABLE ai_messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
 
+    # Batch 2：vehicles 補 maintenance_rules 欄位（保養到期提醒間距，JSON：{項目: {"km": int, "days": int}}）
+    if "maintenance_rules" not in vcols:
+        conn.execute("ALTER TABLE vehicles ADD COLUMN maintenance_rules TEXT NOT NULL DEFAULT '{}'")
+
+    # Batch 2：parts 補庫存欄位（目前庫存 / 補貨門檻）
+    pcols = {r[1] for r in conn.execute("PRAGMA table_info(parts)")}
+    if "stock_qty" not in pcols:
+        conn.execute("ALTER TABLE parts ADD COLUMN stock_qty INTEGER NOT NULL DEFAULT 0")
+    if "reorder_point" not in pcols:
+        conn.execute("ALTER TABLE parts ADD COLUMN reorder_point INTEGER NOT NULL DEFAULT 0")
+
+    # 回填：舊車輛若尚未有保養間距設定，依其保養項目清單套用預設間距
+    for row in conn.execute(
+        "SELECT id, category_list FROM vehicles "
+        "WHERE maintenance_rules IS NULL OR maintenance_rules IN ('', '{}')"
+    ):
+        try:
+            cats = json.loads(row["category_list"]) if row["category_list"] else []
+        except (TypeError, json.JSONDecodeError):
+            cats = []
+        rules = default_maintenance_rules(cats if isinstance(cats, list) else [])
+        conn.execute(
+            "UPDATE vehicles SET maintenance_rules=? WHERE id=?",
+            (json.dumps(rules, ensure_ascii=False), row["id"]),
+        )
+
     # 上述 records 表「重建」會把舊索引一併 drop 掉（SQLite 重建表不會自動保留索引），
     # 故於遷移結束後補建，避免 dashboard 全表掃描。
     conn.execute("CREATE INDEX IF NOT EXISTS idx_records_vehicle ON records (vehicle_id, odometer)")
@@ -263,10 +300,14 @@ def _seed_default_vehicles(conn) -> None:
         return
     for name, v_type, has_gear_oil in DEFAULT_VEHICLES:
         key = preset_key(v_type, has_gear_oil)
+        rules = default_maintenance_rules(CATEGORY_PRESETS[key])
         conn.execute(
-            "INSERT OR IGNORE INTO vehicles (name, type, has_gear_oil, category_list, default_spec) VALUES (?,?,?,?,?)",
+            "INSERT OR IGNORE INTO vehicles "
+            "(name, type, has_gear_oil, category_list, default_spec, maintenance_rules) "
+            "VALUES (?,?,?,?,?,?)",
             (name, v_type, int(has_gear_oil),
-             json.dumps(CATEGORY_PRESETS[key], ensure_ascii=False), DEFAULT_SPEC[key]),
+             json.dumps(CATEGORY_PRESETS[key], ensure_ascii=False), DEFAULT_SPEC[key],
+             json.dumps(rules, ensure_ascii=False)),
         )
 
 

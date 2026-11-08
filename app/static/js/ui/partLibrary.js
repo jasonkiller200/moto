@@ -23,6 +23,7 @@ export function initPartLibrary({ onPartsChanged, onSwitchToRecordsTab }) {
 
   document.getElementById("part-filter-category")?.addEventListener("change", () => renderPartLibrary());
   document.getElementById("part-search-input")?.addEventListener("input", () => renderPartLibrary());
+  document.getElementById("part-filter-low-stock")?.addEventListener("change", () => renderPartLibrary());
 
   const photoInput = document.getElementById("p-photos");
   photoInput?.addEventListener("change", (e) => {
@@ -72,9 +73,11 @@ export function renderPartLibrary() {
 
   const catVal = document.getElementById("part-filter-category")?.value || "";
   const kw = (document.getElementById("part-search-input")?.value || "").trim().toLowerCase();
+  const lowOnly = document.getElementById("part-filter-low-stock")?.checked || false;
 
   const filtered = state.parts.filter((p) => {
     if (catVal && p.category !== catVal) return false;
+    if (lowOnly && !(p.reorder_point > 0 && p.stock_qty <= p.reorder_point)) return false;
     if (kw) {
       const hay = `${p.name} ${p.part_number} ${p.category} ${p.spec} ${p.notes}`.toLowerCase();
       if (!hay.includes(kw)) return false;
@@ -127,6 +130,23 @@ export function renderPartLibrary() {
       `
       : "";
 
+    const lowStock = part.reorder_point > 0 && part.stock_qty <= part.reorder_point;
+    const stockHtml = `
+      <div class="part-stock-row">
+        <span class="part-stock-label">📦 庫存</span>
+        <div class="part-stock-adj">
+          <button type="button" class="stock-adj-btn btn-stock-dec" title="用掉一件（庫存 −1）">−</button>
+          <span class="part-stock-qty">${Number(part.stock_qty || 0).toLocaleString()} 件</span>
+          <button type="button" class="stock-adj-btn btn-stock-inc" title="進貨一件（庫存 +1）">＋</button>
+        </div>
+        ${
+          lowStock
+            ? `<span class="badge badge-low-stock" title="目前庫存已低於補貨門檻（${part.reorder_point} 件），記得補貨">⚠️ 需補貨</span>`
+            : ""
+        }
+      </div>
+    `;
+
     card.innerHTML = `
       <div class="part-card-media">
         ${mediaHtml}
@@ -143,6 +163,7 @@ export function renderPartLibrary() {
         ${part.spec ? `<p class="part-meta-text">📏 規格：${escapeHtml(part.spec)}</p>` : ""}
         ${part.notes ? `<p class="part-notes-text">💡 ${escapeHtml(part.notes)}</p>` : ""}
       </div>
+      ${stockHtml}
       <div class="part-card-footer">
         <button type="button" class="btn btn-sm btn-primary btn-use-part" title="將此零件規格與單價帶入左側保養紀錄表單">
           ➕ 帶入保養表單
@@ -180,6 +201,10 @@ export function renderPartLibrary() {
       openRecordModal(null, part);
     });
 
+    // 庫存快調（±1）：直接 PUT 新數值並就地更新 state，避免整車重新載入
+    card.querySelector(".btn-stock-dec")?.addEventListener("click", () => adjustPartStock(part, -1));
+    card.querySelector(".btn-stock-inc")?.addEventListener("click", () => adjustPartStock(part, +1));
+
     // 編輯零件
     card.querySelector(".btn-edit-part").addEventListener("click", () => {
       openPartModal(part);
@@ -202,6 +227,29 @@ export function renderPartLibrary() {
 
     grid.appendChild(card);
   });
+}
+
+// 庫存 ±1 快調：呼叫後端直接更新，就地改 state 並重繪卡片（不整車重新載入）
+async function adjustPartStock(part, delta) {
+  const next = (Number(part.stock_qty) || 0) + delta;
+  if (next < 0) return;
+  const btns = document.querySelectorAll(".btn-stock-inc, .btn-stock-dec");
+  btns.forEach((b) => (b.disabled = true));
+  try {
+    const res = await api.setPartStock(part.id, next);
+    const updated = res.part || { ...part, stock_qty: next };
+    const idx = state.parts.findIndex((p) => p.id === part.id);
+    if (idx !== -1) state.parts[idx] = updated;
+    renderPartLibrary();
+    const lowNow = updated.reorder_point > 0 && updated.stock_qty <= updated.reorder_point;
+    if (lowNow && (Number(part.stock_qty) || 0) > (Number(part.reorder_point) || 0)) {
+      showToast(`⚠️「${part.name}」庫存已達補貨門檻（剩 ${updated.stock_qty} 件）`, "error");
+    }
+  } catch (err) {
+    showToast(err.message || "庫存更新失敗", "error");
+  } finally {
+    btns.forEach((b) => (b.disabled = false));
+  }
 }
 
 export function openPartModal(part = null) {
@@ -232,6 +280,8 @@ export function openPartModal(part = null) {
   document.getElementById("p-price").value = part ? part.reference_price ?? 0 : 0;
   document.getElementById("p-spec").value = part ? part.spec || "" : "";
   document.getElementById("p-notes").value = part ? part.notes || "" : "";
+  document.getElementById("p-stock").value = part ? part.stock_qty ?? 0 : 0;
+  document.getElementById("p-reorder").value = part ? part.reorder_point ?? 0 : 0;
 
   renderExistingPartPhotos();
   renderStagedPartPhotos();
@@ -326,6 +376,8 @@ async function handlePartFormSubmit(e) {
   formData.append("reference_price", String(document.getElementById("p-price").value || 0));
   formData.append("spec", document.getElementById("p-spec").value.trim());
   formData.append("notes", document.getElementById("p-notes").value.trim());
+  formData.append("stock_qty", String(document.getElementById("p-stock").value || 0));
+  formData.append("reorder_point", String(document.getElementById("p-reorder").value || 0));
 
   stagedPartFiles.forEach((file) => {
     formData.append("photos", file);

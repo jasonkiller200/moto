@@ -3,6 +3,28 @@ from ..models import VehicleModel
 from .record_controller import remove_media_files
 
 
+def _clean_maintenance_rules(raw) -> dict:
+    """驗證並整理前端傳入的保養間距設定 {項目: {"km": int, "days": int}}。格式不合法時丟 ValueError。"""
+    if not isinstance(raw, dict):
+        raise ValueError("保養間距設定格式不正確")
+    cleaned: dict = {}
+    for cat, val in raw.items():
+        cat = str(cat).strip()
+        if not cat:
+            continue
+        if not isinstance(val, dict):
+            raise ValueError(f"保養項目【{cat}】的間距格式不正確")
+        try:
+            km = int(val.get("km") or 0)
+            days = int(val.get("days") or 0)
+        except (TypeError, ValueError):
+            raise ValueError(f"保養項目【{cat}】的間距必須為整數") from None
+        if km < 0 or days < 0:
+            raise ValueError("保養間距必須為非負整數")
+        cleaned[cat] = {"km": km, "days": days}
+    return cleaned
+
+
 class VehicleController:
     @staticmethod
     def add(
@@ -13,6 +35,7 @@ class VehicleController:
         engine_number: str = "",
         manufacture_date: str = "",
         issue_date: str = "",
+        maintenance_rules: dict | None = None,
     ) -> tuple[int | None, str]:
         """回傳 (新車 id, 錯誤訊息)；空字串代表成功。"""
         name = (name or "").strip()
@@ -21,6 +44,12 @@ class VehicleController:
         existing = {v.name for v in VehicleModel.all()}
         if name in existing:
             return None, f"車輛【{name}】已存在"
+
+        # maintenance_rules 為 None 時，VehicleModel.create 會依車種預設保養項目套用 default_maintenance_rules
+        try:
+            rules = _clean_maintenance_rules(maintenance_rules) if maintenance_rules is not None else None
+        except ValueError as e:
+            return None, str(e)
         vid = VehicleModel.create(
             name=name,
             v_type=v_type,
@@ -29,6 +58,7 @@ class VehicleController:
             engine_number=(engine_number or "").strip(),
             manufacture_date=(manufacture_date or "").strip(),
             issue_date=(issue_date or "").strip(),
+            maintenance_rules=rules,
         )
         return vid, ""
 
@@ -43,6 +73,7 @@ class VehicleController:
         engine_number: str | None = None,
         manufacture_date: str | None = None,
         issue_date: str | None = None,
+        maintenance_rules: dict | None = None,
     ) -> str:
         vehicle = VehicleModel.get(vehicle_id)
         if not vehicle:
@@ -58,6 +89,11 @@ class VehicleController:
         if new_name in existing:
             return f"車輛名稱【{new_name}】已被其他車輛使用"
 
+        try:
+            rules = _clean_maintenance_rules(maintenance_rules) if maintenance_rules is not None else None
+        except ValueError as e:
+            return str(e)
+
         VehicleModel.update_settings(
             vehicle_id=vehicle_id,
             has_gear_oil=bool(has_gear_oil and vehicle.type == "機車"),
@@ -68,6 +104,7 @@ class VehicleController:
             engine_number=engine_number,
             manufacture_date=manufacture_date,
             issue_date=issue_date,
+            maintenance_rules=rules,
         )
         return ""
 

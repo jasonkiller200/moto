@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/style.css?v=14" />
+  <link rel="stylesheet" href="/static/css/style.css?v=15" />
 </head>
 <body>
   <!-- 頂部導覽列 -->
@@ -25,6 +25,9 @@
       <div class="topbar-actions">
         <button type="button" id="btn-topbar-ai" class="btn btn-ai-glow">
           🧑‍🔧 AI 維修技師
+        </button>
+        <button type="button" id="btn-backup" class="btn btn-secondary" title="一鍵備份：完整複製資料庫 + 全部照片打包為 zip（自動下載，主機保留最近 10 份）">
+          💾 一鍵備份
         </button>
         <button type="button" id="btn-open-vehicle-modal" class="btn btn-secondary">
           🚗 車輛管理
@@ -59,6 +62,8 @@
           <div id="hero-vehicle-meta-row" class="vehicle-hero-meta-row">
             <span id="hero-vehicle-spec" class="vehicle-hero-spec"></span>
           </div>
+          <!-- 保養到期提醒 chips（ok / soon / overdue，點擊可篩選該項目紀錄） -->
+          <div id="hero-due-chips" class="hero-due-chips hidden" aria-label="保養到期提醒"></div>
         </div>
       </div>
       <div class="vehicle-hero-actions">
@@ -131,6 +136,12 @@
           </div>
           <div class="toolbar-right">
             <span id="record-filtered-summary" class="text-muted"></span>
+            <button type="button" id="btn-export-csv" class="btn btn-ghost btn-sm" title="匯出該車全部保養履歷為 CSV（可直接用 Excel 開啟）">
+              📤 匯出 CSV
+            </button>
+            <button type="button" id="btn-print-history" class="btn btn-ghost btn-sm" title="開啟可列印的保養履歷單（新分頁）">
+              🖨️ 列印履歷單
+            </button>
           </div>
         </div>
 
@@ -177,6 +188,10 @@
               class="form-control form-control-sm"
               placeholder="搜尋零件名稱、原廠料號、規格..."
             />
+            <label class="toolbar-check" title="只顯示已達補貨門檻的零件">
+              <input type="checkbox" id="part-filter-low-stock" />
+              ⚠️ 只看需補貨
+            </label>
           </div>
           <div class="toolbar-right">
             <button type="button" id="btn-open-add-part-inline" class="btn btn-primary btn-sm">
@@ -325,6 +340,17 @@
             </div>
           </div>
 
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="p-stock">目前庫存 (件)</label>
+              <input type="number" id="p-stock" class="form-control" min="0" step="1" value="0" />
+            </div>
+            <div class="form-group">
+              <label for="p-reorder">補貨門檻 (件)</label>
+              <input type="number" id="p-reorder" class="form-control" min="0" step="1" value="0" title="目前庫存 ≤ 此值時卡片會顯示「需補貨」警告；0 表示不提醒" />
+            </div>
+          </div>
+
           <div class="form-group">
             <label for="p-spec">規格 / 適用型號補充</label>
             <input type="text" id="p-spec" class="form-control" placeholder="例：NGK CR8E / 洩油螺絲墊片 M12 / 建議每 5,000 km 更換" />
@@ -458,6 +484,19 @@
               <div class="form-group">
                 <label for="vm-edit-cats">保養項目清單（每行一項）</label>
                 <textarea id="vm-edit-cats" class="form-control" rows="4" required></textarea>
+              </div>
+              <div class="form-group">
+                <label for="vm-edit-intervals">
+                  保養間距設定（每行「項目: 公里間距, 天數間距」；0 = 該維度不提醒）
+                </label>
+                <textarea
+                  id="vm-edit-intervals"
+                  class="form-control"
+                  style="font-family: var(--font-mono); font-size: 13px;"
+                  rows="4"
+                  placeholder="例：&#10;機油: 5000, 180&#10;輪胎/胎壓: 10000, 365&#10;其他: 0, 0"
+                ></textarea>
+                <p class="field-hint">到期提醒會顯示在車輛卡片下方，逾 80% 間距轉為「快到期」、達間距轉為「已到期」。</p>
               </div>
               <div class="form-group checkbox-group" id="vm-edit-gear-wrap">
                 <label class="checkbox-label">
@@ -655,6 +694,6 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- 模組化 ES6 JavaScript 入口 -->
-  <script type="module" src="/static/js/main.js?v=14"></script>
+  <script type="module" src="/static/js/main.js?v=15"></script>
 </body>
 </html>

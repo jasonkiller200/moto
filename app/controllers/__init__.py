@@ -2,6 +2,7 @@
 from .record_controller import RecordController
 from .vehicle_controller import VehicleController
 from .part_controller import PartController
+from .backup_controller import BackupController
 from .ai_controller import AiController
 
-__all__ = ["RecordController", "VehicleController", "PartController", "AiController"]
+__all__ = ["RecordController", "VehicleController", "PartController", "BackupController", "AiController"]

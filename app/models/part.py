@@ -1,4 +1,4 @@
-"""車輛常用原廠零件庫模型：實體 + CRUD（支援零件照片）。"""
+"""車輛常用原廠零件庫模型：實體 + CRUD（支援零件照片與庫存數量）。"""
 from dataclasses import dataclass, field
 
 from .database import db, parse_photo_list, dump_photo_list
@@ -15,6 +15,13 @@ class Part:
     reference_price: float = 0.0
     photo_names: list[str] = field(default_factory=list)
     notes: str = ""
+    stock_qty: int = 0
+    reorder_point: int = 0
+
+    @property
+    def low_stock(self) -> bool:
+        """已達補貨門檻（門檻 > 0 且目前庫存 <= 門檻）。"""
+        return self.reorder_point > 0 and self.stock_qty <= self.reorder_point
 
     def to_dict(self) -> dict:
         return {
@@ -28,10 +35,14 @@ class Part:
             "photo_names": list(self.photo_names),
             "photo_urls": [f"/media/{p}" for p in self.photo_names],
             "notes": self.notes,
+            "stock_qty": self.stock_qty,
+            "reorder_point": self.reorder_point,
+            "low_stock": self.low_stock,
         }
 
 
 def _to_part(row) -> Part:
+    keys = row.keys()
     return Part(
         id=row["id"],
         vehicle_id=row["vehicle_id"],
@@ -42,6 +53,8 @@ def _to_part(row) -> Part:
         reference_price=float(row["reference_price"] or 0),
         photo_names=parse_photo_list(row["photo_name"]),
         notes=row["notes"] or "",
+        stock_qty=int(row["stock_qty"]) if "stock_qty" in keys else 0,
+        reorder_point=int(row["reorder_point"]) if "reorder_point" in keys else 0,
     )
 
 
@@ -66,8 +79,9 @@ class PartModel:
         photo_col = dump_photo_list(fields.get("photo_names", []))
         with db() as conn:
             cur = conn.execute(
-                "INSERT INTO parts (vehicle_id, name, part_number, category, spec, reference_price, photo_name, notes) "
-                "VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT INTO parts "
+                "(vehicle_id, name, part_number, category, spec, reference_price, photo_name, notes, stock_qty, reorder_point) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (
                     fields["vehicle_id"],
                     fields["name"].strip(),
@@ -77,6 +91,8 @@ class PartModel:
                     float(fields.get("reference_price") or 0),
                     photo_col,
                     fields.get("notes", "").strip(),
+                    max(0, int(fields.get("stock_qty") or 0)),
+                    max(0, int(fields.get("reorder_point") or 0)),
                 ),
             )
             return cur.lastrowid
@@ -87,7 +103,7 @@ class PartModel:
         with db() as conn:
             conn.execute(
                 "UPDATE parts SET vehicle_id=?, name=?, part_number=?, category=?, spec=?, "
-                "reference_price=?, photo_name=?, notes=? WHERE id=?",
+                "reference_price=?, photo_name=?, notes=?, stock_qty=?, reorder_point=? WHERE id=?",
                 (
                     fields["vehicle_id"],
                     fields["name"].strip(),
@@ -97,9 +113,20 @@ class PartModel:
                     float(fields.get("reference_price") or 0),
                     photo_col,
                     fields.get("notes", "").strip(),
+                    max(0, int(fields.get("stock_qty") or 0)),
+                    max(0, int(fields.get("reorder_point") or 0)),
                     part_id,
                 ),
             )
+
+    @staticmethod
+    def set_stock(part_id: int, qty: int) -> Part | None:
+        """直接更新零件庫存數量（卡片上的 +/- 快調用）。找不到回 None。"""
+        with db() as conn:
+            cur = conn.execute("UPDATE parts SET stock_qty=? WHERE id=?", (max(0, int(qty)), part_id))
+            if cur.rowcount == 0:
+                return None
+        return PartModel.get(part_id)
 
     @staticmethod
     def photo_names(part_id: int) -> list[str]:
@@ -110,4 +137,3 @@ class PartModel:
     def delete(part_id: int) -> None:
         with db() as conn:
             conn.execute("DELETE FROM parts WHERE id=?", (part_id,))
-

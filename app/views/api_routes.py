@@ -1,10 +1,22 @@
 """RESTful JSON API 路由（Flask Views 層，負責解析請求並呼叫 Controllers / Models）。"""
+import csv
+import io
 import json
-from flask import Blueprint, jsonify, request
+import os
+from datetime import datetime
+from urllib.parse import quote
+
+from flask import Blueprint, Response, jsonify, render_template, request, send_file
 
 from config import CATEGORY_PRESETS, DEFAULT_SPEC, VEHICLE_TYPES
-from ..controllers import AiController, PartController, RecordController, VehicleController
-from ..models import PartModel, RecordModel, VehicleModel
+from ..controllers import (
+    AiController,
+    BackupController,
+    PartController,
+    RecordController,
+    VehicleController,
+)
+from ..models import PartModel, RecordModel, VehicleModel, compute_due_items
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -83,6 +95,7 @@ def update_vehicle(vehicle_id: int):
     engine_number = payload.get("engine_number")
     manufacture_date = payload.get("manufacture_date")
     issue_date = payload.get("issue_date")
+    maintenance_rules = payload.get("maintenance_rules")
 
     if isinstance(category_list, str):
         category_list = [x.strip() for x in category_list.splitlines() if x.strip()]
@@ -97,6 +110,7 @@ def update_vehicle(vehicle_id: int):
         engine_number=engine_number,
         manufacture_date=manufacture_date,
         issue_date=issue_date,
+        maintenance_rules=maintenance_rules,
     )
     if err:
         return jsonify({"error": err}), 400
@@ -128,6 +142,7 @@ def vehicle_dashboard(vehicle_id: int):
     parts = PartModel.for_vehicle(vehicle_id)
     latest_odo = RecordModel.latest_odometer(vehicle_id) or 0
     total_cost = sum(r.cost for r in records)
+    due_items = compute_due_items(records, vehicle.maintenance_rules, latest_odo)
 
     return jsonify({
         "vehicle": vehicle.to_dict(),
@@ -139,7 +154,94 @@ def vehicle_dashboard(vehicle_id: int):
             "latest_odometer": latest_odo,
             "total_parts": len(parts),
         },
+        "due_items": due_items,
     })
+
+
+@api_bp.route("/vehicles/<int:vehicle_id>/records.csv", methods=["GET"])
+def export_records_csv(vehicle_id: int):
+    """匯出該車全部保養履歷為 CSV（含 BOM，Excel 直接開啟不跑版）。"""
+    vehicle = VehicleModel.get(vehicle_id)
+    if not vehicle:
+        return jsonify({"error": "找不到該車輛"}), 404
+
+    records = sorted(RecordModel.for_vehicle(vehicle_id), key=lambda r: (r.odometer, r.date, r.id))
+    buf = io.StringIO()
+    buf.write("\ufeff")  # UTF-8 BOM：讓 Excel 以 UTF-8 解讀中文
+    writer = csv.writer(buf)
+    writer.writerow(["日期", "里程數 (km)", "保養項目", "油品 / 零件規格", "花費 (元)", "憑證照片 (張)", "備註"])
+    for r in records:
+        writer.writerow([r.date, r.odometer, r.category, r.oil_spec, r.cost, len(r.photo_names), r.notes])
+
+    display_name = f"{vehicle.name}_{datetime.now().strftime('%Y%m%d')}_保養履歷.csv"
+    resp = Response(buf.getvalue(), mimetype="text/csv")
+    # RFC 5987：非 ASCII 檔名用 filename* 傳 UTF-8，另附 ASCII fallback 給舊瀏覽器
+    resp.headers["Content-Disposition"] = (
+        f"attachment; filename=\"garage_records.csv\"; filename*=UTF-8''{quote(display_name)}"
+    )
+    return resp
+
+
+@api_bp.route("/vehicles/<int:vehicle_id>/print", methods=["GET"])
+def print_vehicle_history(vehicle_id: int):
+    """開啟該車的「可列印保養履歷單」（新分頁，含列印按鈕）。"""
+    vehicle = VehicleModel.get(vehicle_id)
+    if not vehicle:
+        return jsonify({"error": "找不到該車輛"}), 404
+    records = sorted(RecordModel.for_vehicle(vehicle_id), key=lambda r: (r.odometer, r.date, r.id))
+    total_cost = sum(r.cost for r in records)
+    return render_template(
+        "print_record.html",
+        vehicle=vehicle,
+        records=records,
+        total_cost=total_cost,
+        latest_odo=RecordModel.latest_odometer(vehicle_id) or 0,
+        generated_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
+    )
+
+
+# =============================================================================
+# 一鍵備份（SQLite online backup + 全部媒體照片 → 時間戳 zip，保留最近 10 份）
+# =============================================================================
+@api_bp.route("/backup", methods=["POST"])
+def create_backup_route():
+    try:
+        info = BackupController.create_backup()
+    except Exception as e:
+        return jsonify({"error": f"備份失敗：{e}"}), 500
+    BackupController.prune_old_backups()
+    return jsonify({"message": f"💾 備份完成：{info['filename']}", "backup": info})
+
+
+@api_bp.route("/backup", methods=["GET"])
+def list_backups_route():
+    return jsonify({"backups": BackupController.list_backups()})
+
+
+@api_bp.route("/backup/<path:filename>", methods=["GET"])
+def download_backup(filename: str):
+    path = BackupController.download_path(filename)
+    if not path:
+        return jsonify({"error": "找不到該備份檔（可能已被自動清理）"}), 404
+    return send_file(path, as_attachment=True, download_name=os.path.basename(path), mimetype="application/zip")
+
+
+# =============================================================================
+# 零件庫存快調
+# =============================================================================
+@api_bp.route("/parts/<int:part_id>/stock", methods=["PUT"])
+def update_part_stock(part_id: int):
+    payload = request.get_json(silent=True) or {}
+    try:
+        qty = int(payload.get("stock_qty"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "庫存數量格式不正確"}), 400
+    if qty < 0:
+        return jsonify({"error": "庫存數量不能為負數"}), 400
+    part = PartModel.set_stock(part_id, qty)
+    if not part:
+        return jsonify({"error": "找不到該筆零件資料"}), 404
+    return jsonify({"message": f"已更新【{part.name}】庫存：{qty} 件", "part": part.to_dict()})
 
 
 @api_bp.route("/vehicles/<int:vehicle_id>/records", methods=["POST"])
@@ -235,6 +337,8 @@ def create_part(vehicle_id: int):
         "spec": form.get("spec", ""),
         "reference_price": form.get("reference_price") or 0,
         "notes": form.get("notes", ""),
+        "stock_qty": form.get("stock_qty") or 0,
+        "reorder_point": form.get("reorder_point") or 0,
     }
     try:
         part, err = PartController.save(vehicle_id=vehicle_id, data=data, photos=photos)
@@ -269,6 +373,8 @@ def update_part(part_id: int):
         "spec": form.get("spec", existing.spec),
         "reference_price": form.get("reference_price") if form.get("reference_price") is not None else existing.reference_price,
         "notes": form.get("notes", existing.notes),
+        "stock_qty": form.get("stock_qty") if form.get("stock_qty") is not None else existing.stock_qty,
+        "reorder_point": form.get("reorder_point") if form.get("reorder_point") is not None else existing.reorder_point,
     }
     try:
         part, err = PartController.save(

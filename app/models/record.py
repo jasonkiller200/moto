@@ -142,3 +142,67 @@ class RecordModel:
     def delete(record_id: int) -> None:
         with db() as conn:
             conn.execute("DELETE FROM records WHERE id=?", (record_id,))
+
+
+def compute_due_items(
+    records: list[Record],
+    maintenance_rules: dict,
+    latest_odometer: int,
+    today: date | None = None,
+) -> list[dict]:
+    """計算各保養項目的到期提醒狀態（ok / soon / overdue）。
+
+    對每個「已啟用提醒」（km 或 days 間距 > 0）且有過保養紀錄的項目：
+    - km_since = 目前里程 − 該項目最近一次保養里程
+    - days_since = 今天 − 該項目最近一次保養日期
+    - overdue：任一維度已達間距；soon：任一維度已達 80%；其餘為 ok。
+    回傳依 overdue → soon → ok 排序的清單。
+    """
+    today = today or date.today()
+    latest_odo = max(0, int(latest_odometer or 0))
+    rank = {"overdue": 0, "soon": 1, "ok": 2}
+    items: list[dict] = []
+
+    for cat, rule in (maintenance_rules or {}).items():
+        if not isinstance(rule, dict):
+            continue
+        try:
+            km_interval = max(0, int(rule.get("km") or 0))
+            day_interval = max(0, int(rule.get("days") or 0))
+        except (TypeError, ValueError):
+            continue
+        if km_interval <= 0 and day_interval <= 0:
+            continue  # 該項目未啟用提醒
+
+        last = None
+        for r in records:
+            if r.category != cat:
+                continue
+            if last is None or (r.odometer, r.date) > (last.odometer, last.date):
+                last = r
+        if last is None:
+            continue  # 尚無該項目紀錄，無基準可提醒
+
+        km_since = max(0, latest_odo - last.odometer)
+        days_since = max(0, (today - last.date_obj).days)
+        overdue = (
+            (km_interval > 0 and km_since >= km_interval)
+            or (day_interval > 0 and days_since >= day_interval)
+        )
+        soon = (not overdue) and (
+            (km_interval > 0 and km_since >= km_interval * 0.8)
+            or (day_interval > 0 and days_since >= day_interval * 0.8)
+        )
+        items.append({
+            "category": cat,
+            "km_interval": km_interval,
+            "day_interval": day_interval,
+            "last_date": last.date,
+            "last_odometer": last.odometer,
+            "km_since": km_since,
+            "days_since": days_since,
+            "status": "overdue" if overdue else "soon" if soon else "ok",
+        })
+
+    items.sort(key=lambda it: (rank[it["status"]], it["category"]))
+    return items

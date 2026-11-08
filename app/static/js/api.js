@@ -103,6 +103,20 @@ export const api = {
     });
   },
 
+  setPartStock(partId, stockQty) {
+    return requestJson(`/api/parts/${partId}/stock`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stock_qty: stockQty }),
+    });
+  },
+
+  createBackup() {
+    return requestJson("/api/backup", {
+      method: "POST",
+    });
+  },
+
   getAiConfig() {
     return requestJson("/api/ai/config");
   },
