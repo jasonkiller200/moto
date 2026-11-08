@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/css/style.css?v=17" />
+  <link rel="stylesheet" href="/static/css/style.css?v=18" />
 </head>
 <body>
   <!-- 頂部導覽列 -->
@@ -158,8 +158,8 @@
           <table class="data-table" id="records-table">
             <thead>
               <tr>
-                <th>日期</th>
-                <th>里程數</th>
+                <th class="sortable" id="th-records-date" title="點擊依日期排序（再點一次切換升冪／降冪）">日期 <span class="sort-arrow" id="sort-arrow-date">↕</span></th>
+                <th class="sortable" id="th-records-odo" title="點擊依里程數排序（再點一次切換升冪／降冪）">里程數 <span class="sort-arrow" id="sort-arrow-odo">↓</span></th>
                 <th>保養項目</th>
                 <th>油品 / 零件規格</th>
                 <th>花費</th>
@@ -703,6 +703,6 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- 模組化 ES6 JavaScript 入口 -->
-  <script type="module" src="/static/js/main.js?v=17"></script>
+  <script type="module" src="/static/js/main.js?v=18"></script>
 </body>
 </html>

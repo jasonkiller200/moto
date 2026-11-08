@@ -1046,6 +1046,27 @@ body {
   white-space: nowrap;
 }
 
+/* 保養履歷表頭：可點擊排序（日期 / 里程數） */
+.data-table th.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+
+.data-table th.sortable:hover {
+  color: var(--accent-cyan);
+}
+
+.data-table th .sort-arrow {
+  margin-left: 4px;
+  opacity: 0.35;
+  font-size: 0.9em;
+}
+
+.data-table th .sort-arrow.active {
+  opacity: 1;
+  color: var(--accent-cyan);
+}
+
 .data-table tbody tr {
   background: var(--bg-card);
   transition: background-color 0.12s ease;

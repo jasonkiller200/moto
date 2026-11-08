@@ -22,6 +22,8 @@ export const state = {
   editingRecord: null,
   // 保養履歷中目前展開明細的紀錄 ID（點擊列展開，手風琴式一次一筆）
   expandedRecordId: null,
+  // 保養履歷排序（預設依里程 descending，與後端回傳順序一致；點表頭可切日期／里程升冪降冪）
+  recordSort: { field: "odo", dir: "desc" },
 
   // 零件編輯狀態
   editingPart: null,

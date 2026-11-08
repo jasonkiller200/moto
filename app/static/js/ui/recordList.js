@@ -20,6 +20,21 @@ export function initRecordList({ onRecordsChanged }) {
   catFilter?.addEventListener("change", () => renderRecordList());
   searchInput?.addEventListener("input", () => renderRecordList());
   emptyAddBtn?.addEventListener("click", () => openRecordModal(null));
+
+  // 表頭點擊排序：日期 / 里程數（點同一欄位再切換升冪降冪）
+  document.getElementById("th-records-date")?.addEventListener("click", () => toggleRecordSort("date"));
+  document.getElementById("th-records-odo")?.addEventListener("click", () => toggleRecordSort("odo"));
+}
+
+function toggleRecordSort(field) {
+  const s = state.recordSort;
+  if (s.field === field) {
+    s.dir = s.dir === "desc" ? "asc" : "desc";
+  } else {
+    s.field = field;
+    s.dir = "desc"; // 首次點新欄位：由新到舊（降冪）
+  }
+  renderRecordList();
 }
 
 export function syncRecordFilterOptions() {
@@ -67,6 +82,27 @@ export function renderRecordList() {
     return true;
   });
 
+  // 表頭排序箭頭（active = 目前排序欄位）
+  const setArrow = (arrowId, field) => {
+    const el = document.getElementById(arrowId);
+    if (!el) return;
+    const active = state.recordSort.field === field;
+    el.textContent = active ? (state.recordSort.dir === "desc" ? "↓" : "↑") : "↕";
+    el.classList.toggle("active", active);
+  };
+  setArrow("sort-arrow-date", "date");
+  setArrow("sort-arrow-odo", "odo");
+
+  // 排序（預設依里程降冪與後端一致；ISO 日期字串可直接字典序比較）
+  const { field: sortField, dir: sortDir } = state.recordSort;
+  const mul = sortDir === "asc" ? 1 : -1;
+  const sorted = [...filtered].sort((a, b) => {
+    const av = sortField === "date" ? a.date : Number(a.odometer) || 0;
+    const bv = sortField === "date" ? b.date : Number(b.odometer) || 0;
+    if (av === bv) return 0;
+    return (av > bv ? 1 : -1) * mul;
+  });
+
   if (summaryEl) {
     const subtotal = filtered.reduce((acc, r) => acc + (Number(r.cost) || 0), 0);
     summaryEl.textContent =
@@ -97,7 +133,7 @@ export function renderRecordList() {
     return;
   }
 
-  filtered.forEach((rec) => {
+  sorted.forEach((rec) => {
     const tr = document.createElement("tr");
     tr.classList.add("record-main-row");
     if (state.editingRecord && state.editingRecord.id === rec.id) {
