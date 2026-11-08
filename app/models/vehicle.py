@@ -112,7 +112,7 @@ class VehicleModel:
         from config import CATEGORY_PRESETS, DEFAULT_SPEC, default_maintenance_rules, preset_key
         key = preset_key(v_type, has_gear_oil)
         rules = (
-            default_maintenance_rules(CATEGORY_PRESETS[key])
+            default_maintenance_rules(CATEGORY_PRESETS[key], v_type)
             if maintenance_rules is None
             else {str(k).strip(): {"km": int(v["km"]), "days": int(v["days"])} for k, v in maintenance_rules.items() if str(k).strip()}
         )

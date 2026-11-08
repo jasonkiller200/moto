@@ -290,16 +290,16 @@ def _migrate(conn) -> None:
     if "reorder_point" not in pcols:
         conn.execute("ALTER TABLE parts ADD COLUMN reorder_point INTEGER NOT NULL DEFAULT 0")
 
-    # 回填：舊車輛若尚未有保養間距設定，依其保養項目清單套用預設間距
+    # 回填：舊車輛若尚未有保養間距設定，依其保養項目清單與車種套用預設間距
     for row in conn.execute(
-        "SELECT id, category_list FROM vehicles "
+        "SELECT id, type, category_list FROM vehicles "
         "WHERE maintenance_rules IS NULL OR maintenance_rules IN ('', '{}')"
     ):
         try:
             cats = json.loads(row["category_list"]) if row["category_list"] else []
         except (TypeError, json.JSONDecodeError):
             cats = []
-        rules = default_maintenance_rules(cats if isinstance(cats, list) else [])
+        rules = default_maintenance_rules(cats if isinstance(cats, list) else [], row["type"])
         conn.execute(
             "UPDATE vehicles SET maintenance_rules=? WHERE id=?",
             (json.dumps(rules, ensure_ascii=False), row["id"]),
@@ -319,7 +319,7 @@ def _seed_default_vehicles(conn) -> None:
         return
     for name, v_type, has_gear_oil in DEFAULT_VEHICLES:
         key = preset_key(v_type, has_gear_oil)
-        rules = default_maintenance_rules(CATEGORY_PRESETS[key])
+        rules = default_maintenance_rules(CATEGORY_PRESETS[key], v_type)
         conn.execute(
             "INSERT OR IGNORE INTO vehicles "
             "(name, type, has_gear_oil, category_list, default_spec, maintenance_rules) "
