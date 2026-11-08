@@ -120,7 +120,7 @@ export function renderRecordList() {
 
     tr.innerHTML = `
       <td>${escapeHtml(rec.date)}</td>
-      <td class="odo-cell">${Number(rec.odometer).toLocaleString()} km</td>
+      <td class="odo-cell"><span class="odo-badge">${Number(rec.odometer).toLocaleString()} km</span></td>
       <td><span class="badge badge-category">${escapeHtml(rec.category)}</span></td>
       <td>${escapeHtml(rec.oil_spec || "—")}</td>
       <td class="cost-cell">$ ${Number(rec.cost || 0).toLocaleString("zh-TW", { maximumFractionDigits: 1 })}</td>
