@@ -16,6 +16,38 @@ const vehicleChatState = new Map();
 // 待發送的圖片 / 文件暫存陣列 (File objects)
 let stagedFiles = [];
 
+// 本頁建立的 blob object URL（暫存預覽 + 樂觀附件），訊息清空時統一釋放，避免洩漏
+const liveBlobUrls = new Set();
+
+function createTrackedBlobUrl(file) {
+  const url = URL.createObjectURL(file);
+  liveBlobUrls.add(url);
+  return url;
+}
+
+// 釋放一組訊息中仍被本頁持有的 object URL（只處理本頁建立的 blob:）
+function releaseMessageBlobUrls(messages) {
+  (messages || []).forEach((m) => {
+    (m.attachments || []).forEach((att) => {
+      if (att.url && liveBlobUrls.has(att.url)) {
+        URL.revokeObjectURL(att.url);
+        liveBlobUrls.delete(att.url);
+      }
+    });
+  });
+}
+
+// 清空待發送暫存檔並釋放其預覽 URL
+function clearStagedFiles() {
+  stagedFiles.forEach((f) => {
+    if (f._previewUrl) {
+      URL.revokeObjectURL(f._previewUrl);
+      liveBlobUrls.delete(f._previewUrl);
+    }
+  });
+  stagedFiles = [];
+}
+
 let aiConfig = {
   has_api_key: false,
   masked_api_key: "",
@@ -76,7 +108,9 @@ function renderStagedAttachments() {
     .map((file, idx) => {
       const isImg = isImageFile(file);
       if (isImg) {
-        const blobUrl = URL.createObjectURL(file);
+        // 每個 File 只建一次 blob URL，重繪預覽時重複使用（移除或清空時才釋放）
+        if (!file._previewUrl) file._previewUrl = createTrackedBlobUrl(file);
+        const blobUrl = file._previewUrl;
         return `
           <div class="ai-staged-item ai-staged-img-item" title="${escapeHtml(file.name)}">
             <img src="${blobUrl}" alt="${escapeHtml(file.name)}" />
@@ -98,7 +132,11 @@ function renderStagedAttachments() {
   wrap.querySelectorAll("[data-remove-idx]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const idx = Number(btn.getAttribute("data-remove-idx"));
-      stagedFiles.splice(idx, 1);
+      const removed = stagedFiles.splice(idx, 1)[0];
+      if (removed && removed._previewUrl) {
+        URL.revokeObjectURL(removed._previewUrl);
+        liveBlobUrls.delete(removed._previewUrl);
+      }
       renderStagedAttachments();
     });
   });
@@ -304,6 +342,7 @@ async function loadSessionsForVehicle(vehicleId, forceSelectSessionId = undefine
       await loadSessionMessages(vehicleId, vState.activeSessionId);
     } else {
       vState.conversationId = null;
+      releaseMessageBlobUrls(vState.messages);
       vState.messages = [];
     }
   } catch (_) {
@@ -324,6 +363,7 @@ async function loadSessionMessages(vehicleId, sessionId) {
     if (res.session) {
       vState.activeSessionId = res.session.id;
       vState.conversationId = res.session.sdk_conversation_id || null;
+      releaseMessageBlobUrls(vState.messages);
       vState.messages = res.session.messages || [];
     }
   } catch (err) {
@@ -547,11 +587,11 @@ async function sendPrompt(promptText) {
   const sendBtn = document.getElementById("btn-ai-send");
   const fileInputEl = document.getElementById("ai-file-input");
 
-  // 建立樂觀預覽附件
+  // 建立樂觀預覽附件（blob URL 納入追蹤，隨訊息清空統一釋放）
   const optimisticAttachments = filesToSend.map((f) => ({
     original_name: f.name,
     is_image: isImageFile(f),
-    url: isImageFile(f) ? URL.createObjectURL(f) : "",
+    url: isImageFile(f) ? createTrackedBlobUrl(f) : "",
   }));
 
   vState.messages.push({
@@ -565,7 +605,7 @@ async function sendPrompt(promptText) {
     inputEl.placeholder =
       "詢問 AI 技師，或點左側上傳工單收據/零件照片/PDF手冊（亦可直接 Ctrl+V 貼上截圖）...";
   }
-  stagedFiles = [];
+  clearStagedFiles();
   if (fileInputEl) fileInputEl.value = "";
   renderStagedAttachments();
 
@@ -689,8 +729,9 @@ export function initAiAssistant() {
     const vState = getVehicleState(vehicle?.id);
     vState.activeSessionId = null;
     vState.conversationId = null;
+    releaseMessageBlobUrls(vState.messages);
     vState.messages = [];
-    stagedFiles = [];
+    clearStagedFiles();
     renderStagedAttachments();
     renderSessionSelector();
     renderMessages();
@@ -707,6 +748,7 @@ export function initAiAssistant() {
     if (!val) {
       vState.activeSessionId = null;
       vState.conversationId = null;
+      releaseMessageBlobUrls(vState.messages);
       vState.messages = [];
       renderSessionSelector();
       renderMessages();
@@ -734,6 +776,7 @@ export function initAiAssistant() {
       const res = await api.deleteAiSession(vState.activeSessionId);
       vState.activeSessionId = null;
       vState.conversationId = null;
+      releaseMessageBlobUrls(vState.messages);
       vState.messages = [];
       await loadSessionsForActiveVehicle();
       showToast(res.message || "已刪除該筆對話紀錄", "success");

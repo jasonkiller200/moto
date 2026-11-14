@@ -19,6 +19,14 @@ let onRecordSavedCallback = null;
 let onSwitchVehicleCallback = null;
 let onGotoPartsTabCallback = null;
 
+// 清空待上傳照片並釋放其 blob 預覽 URL（避免重繪 / 關窗時洩漏 object URL）
+function discardStagedFiles() {
+  stagedFiles.forEach((f) => {
+    if (f._previewUrl) URL.revokeObjectURL(f._previewUrl);
+  });
+  stagedFiles = [];
+}
+
 export function initRecordForm({ onRecordSaved, onSwitchVehicle, onGotoPartsTab }) {
   onRecordSavedCallback = onRecordSaved;
   onSwitchVehicleCallback = onSwitchVehicle;
@@ -71,12 +79,12 @@ export function openRecordModal(record = null, prefillPart = null) {
 
   if (record) {
     state.editingRecord = record;
-    stagedFiles = [];
+    discardStagedFiles();
     keptExistingPhotos = [...(record.photo_names || [])];
     syncRecordFormForActiveVehicle(false);
   } else {
     state.editingRecord = null;
-    stagedFiles = [];
+    discardStagedFiles();
     keptExistingPhotos = [];
     syncRecordFormForActiveVehicle(true);
     if (prefillPart) {
@@ -90,7 +98,7 @@ export function openRecordModal(record = null, prefillPart = null) {
 export function closeRecordModal() {
   closeModal(document.getElementById("record-modal"));
   state.editingRecord = null;
-  stagedFiles = [];
+  discardStagedFiles();
   keptExistingPhotos = [];
   if (onRecordSavedCallback) {
     onRecordSavedCallback(false);
@@ -103,11 +111,13 @@ function renderStagedPhotos() {
   container.innerHTML = "";
 
   stagedFiles.forEach((file, idx) => {
-    const url = URL.createObjectURL(file);
+    // 每個 File 只建一次 blob URL，重繪預覽時重複使用（移除或清空時才釋放）
+    if (!file._previewUrl) file._previewUrl = URL.createObjectURL(file);
+    const url = file._previewUrl;
     const item = document.createElement("div");
     item.className = "photo-preview-item";
     item.innerHTML = `
-      <img src="${url}" alt="${escapeHtml(file.name)}" title="點擊放大預覽" />
+      <img src="${escapeHtml(url)}" alt="${escapeHtml(file.name)}" title="點擊放大預覽" />
       <button type="button" class="photo-preview-remove" title="移除此張待上傳照片">✕</button>
       <span class="photo-preview-tag">新上傳</span>
     `;
@@ -116,6 +126,7 @@ function renderStagedPhotos() {
     });
     item.querySelector(".photo-preview-remove").addEventListener("click", () => {
       URL.revokeObjectURL(url);
+      delete file._previewUrl;
       stagedFiles.splice(idx, 1);
       renderStagedPhotos();
     });
@@ -143,7 +154,7 @@ function renderExistingPhotos() {
     const item = document.createElement("div");
     item.className = "photo-preview-item";
     item.innerHTML = `
-      <img src="${url}" alt="${escapeHtml(photoName)}" title="點擊放大檢視" />
+      <img src="${escapeHtml(url)}" alt="${escapeHtml(photoName)}" title="點擊放大檢視" />
       <button type="button" class="photo-preview-remove" title="從紀錄移除此張照片">✕</button>
       <span class="photo-preview-tag">已存 #${idx + 1}</span>
     `;
@@ -302,7 +313,7 @@ export function syncRecordFormForActiveVehicle(resetValues = true) {
 
 function resetFormToVehicleDefaults(vehicle) {
   state.editingRecord = null;
-  stagedFiles = [];
+  discardStagedFiles();
   keptExistingPhotos = [];
 
   document.getElementById("record-form-title").innerHTML = icon("plus", 15) + " 新增保養紀錄";
@@ -347,7 +358,7 @@ export function startEditRecord(record) {
 export function cancelEditRecord(rerenderList = true) {
   closeModal(document.getElementById("record-modal"));
   state.editingRecord = null;
-  stagedFiles = [];
+  discardStagedFiles();
   keptExistingPhotos = [];
   if (rerenderList && onRecordSavedCallback) {
     onRecordSavedCallback(false);
@@ -402,7 +413,7 @@ async function handleFormSubmit(e) {
     showToast(res.message || "儲存成功！", "success");
     closeModal(document.getElementById("record-modal"));
     state.editingRecord = null;
-    stagedFiles = [];
+    discardStagedFiles();
     keptExistingPhotos = [];
 
     if (onRecordSavedCallback) {

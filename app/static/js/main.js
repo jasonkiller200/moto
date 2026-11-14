@@ -200,7 +200,7 @@ function renderDueChips() {
       }
       return `
         <button type="button" class="due-chip due-chip-${it.status}" data-due-cat="${escapeHtml(it.category)}"
-          title="上次：${it.last_date}（${Number(it.last_odometer).toLocaleString()} km）— 點擊檢視此項目紀錄">
+          title="上次：${escapeHtml(it.last_date)}（${Number(it.last_odometer).toLocaleString()} km）— 點擊檢視此項目紀錄">
           ${statusIcon} ${escapeHtml(it.category)}：${escapeHtml(parts.join("・"))}（${statusText}）
         </button>
       `;

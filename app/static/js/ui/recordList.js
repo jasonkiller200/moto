@@ -19,7 +19,12 @@ export function initRecordList({ onRecordsChanged }) {
   const emptyAddBtn = document.getElementById("btn-empty-add-record");
 
   catFilter?.addEventListener("change", () => renderRecordList());
-  searchInput?.addEventListener("input", () => renderRecordList());
+  // 搜尋輸入 ~150ms debounce，避免逐字重繪整表
+  let searchTimer = null;
+  searchInput?.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(renderRecordList, 150);
+  });
   emptyAddBtn?.addEventListener("click", () => openRecordModal(null));
 
   // 表頭點擊排序：日期 / 里程數（點同一欄位再切換升冪降冪；鍵盤 Enter / 空白鍵同效）
@@ -161,7 +166,7 @@ export function renderRecordList() {
         .slice(0, 3)
         .map(
           (url, idx) =>
-            `<img src="${url}" class="table-thumb" data-photo-idx="${idx}" alt="憑證 ${idx + 1}" title="點擊放大檢視 (${idx + 1}/${photos.length})" />`
+            `<img src="${escapeHtml(url)}" loading="lazy" class="table-thumb" data-photo-idx="${idx}" alt="憑證 ${idx + 1}" title="點擊放大檢視 (${idx + 1}/${photos.length})" />`
         )
         .join("");
       const moreBadge =
@@ -268,7 +273,7 @@ function buildRecordDetailHtml(rec, recCats, photos) {
       <div class="rec-detail-section">
         <span class="rec-detail-label">${icon("camera", 14)} 憑證照片（共 ${photos.length} 張，點擊放大）</span>
         <div class="rec-detail-photos">
-          ${photos.map((url, idx) => `<img src="${url}" data-photo-idx="${idx}" alt="照片 ${idx + 1}" title="點擊放大 (${idx + 1}/${photos.length})" />`).join("")}
+          ${photos.map((url, idx) => `<img src="${escapeHtml(url)}" loading="lazy" data-photo-idx="${idx}" alt="照片 ${idx + 1}" title="點擊放大 (${idx + 1}/${photos.length})" />`).join("")}
         </div>
       </div>
     `

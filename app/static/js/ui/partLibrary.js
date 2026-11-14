@@ -15,6 +15,14 @@ let keptExistingPartPhotos = [];
 let onPartsChangedCallback = null;
 let onSwitchToRecordsTabCallback = null;
 
+// 清空待上傳零件照並釋放其 blob 預覽 URL（避免重繪 / 關窗時洩漏 object URL）
+function discardStagedPartFiles() {
+  stagedPartFiles.forEach((f) => {
+    if (f._previewUrl) URL.revokeObjectURL(f._previewUrl);
+  });
+  stagedPartFiles = [];
+}
+
 export function initPartLibrary({ onPartsChanged, onSwitchToRecordsTab }) {
   onPartsChangedCallback = onPartsChanged;
   onSwitchToRecordsTabCallback = onSwitchToRecordsTab;
@@ -24,7 +32,12 @@ export function initPartLibrary({ onPartsChanged, onSwitchToRecordsTab }) {
   document.getElementById("btn-empty-add-part")?.addEventListener("click", () => openPartModal(null));
 
   document.getElementById("part-filter-category")?.addEventListener("change", () => renderPartLibrary());
-  document.getElementById("part-search-input")?.addEventListener("input", () => renderPartLibrary());
+  // 搜尋輸入 ~150ms debounce，避免逐字重繪整個零件牆
+  let partSearchTimer = null;
+  document.getElementById("part-search-input")?.addEventListener("input", () => {
+    clearTimeout(partSearchTimer);
+    partSearchTimer = setTimeout(renderPartLibrary, 150);
+  });
   document.getElementById("part-filter-low-stock")?.addEventListener("change", () => renderPartLibrary());
 
   const photoInput = document.getElementById("p-photos");
@@ -116,7 +129,7 @@ export function renderPartLibrary() {
     const mediaHtml =
       photos.length > 0
         ? `
-          <img src="${photos[0]}" alt="${escapeHtml(part.name)}" title="點擊放大檢視零件與料號圖片" />
+          <img src="${escapeHtml(photos[0])}" loading="lazy" alt="${escapeHtml(part.name)}" title="點擊放大檢視零件與料號圖片" />
           <span class="part-photo-count">${icon("camera", 14)} ${photos.length} 張圖片</span>
         `
         : `
@@ -266,7 +279,7 @@ export function openPartModal(part = null) {
   if (!vehicle) return;
 
   state.editingPart = part;
-  stagedPartFiles = [];
+  discardStagedPartFiles();
   keptExistingPartPhotos = part ? [...(part.photo_names || [])] : [];
 
   document.getElementById("part-modal-title").innerHTML = part
@@ -301,7 +314,7 @@ export function openPartModal(part = null) {
 export function closePartModal() {
   closeModal(document.getElementById("part-modal"));
   state.editingPart = null;
-  stagedPartFiles = [];
+  discardStagedPartFiles();
   keptExistingPartPhotos = [];
 }
 
@@ -325,7 +338,7 @@ function renderExistingPartPhotos() {
     const item = document.createElement("div");
     item.className = "photo-preview-item";
     item.innerHTML = `
-      <img src="${url}" alt="${escapeHtml(photoName)}" />
+      <img src="${escapeHtml(url)}" alt="${escapeHtml(photoName)}" />
       <button type="button" class="photo-preview-remove" title="移除此張零件照">✕</button>
       <span class="photo-preview-tag">已存 #${idx + 1}</span>
     `;
@@ -346,11 +359,13 @@ function renderStagedPartPhotos() {
   container.innerHTML = "";
 
   stagedPartFiles.forEach((file, idx) => {
-    const url = URL.createObjectURL(file);
+    // 每個 File 只建一次 blob URL，重繪預覽時重複使用（移除或清空時才釋放）
+    if (!file._previewUrl) file._previewUrl = URL.createObjectURL(file);
+    const url = file._previewUrl;
     const item = document.createElement("div");
     item.className = "photo-preview-item";
     item.innerHTML = `
-      <img src="${url}" alt="${escapeHtml(file.name)}" />
+      <img src="${escapeHtml(url)}" alt="${escapeHtml(file.name)}" />
       <button type="button" class="photo-preview-remove" title="取消上傳此張圖片">✕</button>
       <span class="photo-preview-tag">新上傳</span>
     `;
@@ -359,6 +374,7 @@ function renderStagedPartPhotos() {
     });
     item.querySelector(".photo-preview-remove").addEventListener("click", () => {
       URL.revokeObjectURL(url);
+      delete file._previewUrl;
       stagedPartFiles.splice(idx, 1);
       renderStagedPartPhotos();
     });
