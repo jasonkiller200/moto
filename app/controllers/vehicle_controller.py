@@ -1,5 +1,8 @@
 """車輛業務邏輯：新增、修改設定、刪除（含其保養紀錄、原廠零件庫與所有照片檔案）。"""
+import json
+
 from ..models import VehicleModel
+from ..models.database import db
 from .record_controller import remove_media_files
 
 
@@ -109,8 +112,31 @@ class VehicleController:
         return ""
 
     @staticmethod
+    def _ai_attachment_names(vehicle_id: int) -> list[str]:
+        """該車所有 AI 對話訊息的附件檔名（刪除車輛時一併清檔用）。"""
+        names: list[str] = []
+        with db() as conn:
+            rows = conn.execute(
+                "SELECT attachments FROM ai_messages WHERE session_id IN "
+                "(SELECT id FROM ai_sessions WHERE vehicle_id=?)",
+                (vehicle_id,),
+            ).fetchall()
+        for r in rows:
+            try:
+                items = json.loads(r["attachments"] or "[]")
+            except (TypeError, ValueError):
+                continue
+            for it in items:
+                if isinstance(it, dict) and it.get("filename"):
+                    names.append(it["filename"])
+        return names
+
+    @staticmethod
     def delete(vehicle_id: int) -> None:
         photos = VehicleModel.photo_names(vehicle_id)
+        ai_photos = VehicleController._ai_attachment_names(vehicle_id)
         VehicleModel.delete(vehicle_id)
         if photos:
             remove_media_files(photos)
+        if ai_photos:
+            remove_media_files(ai_photos)
