@@ -153,7 +153,13 @@ export function initVehicleModal({ onVehiclesChanged }) {
   // 刪除車輛送出
   document.getElementById("form-delete-vehicle")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const vid = Number(document.getElementById("vm-del-select").value);
+    const selVal = document.getElementById("vm-del-select").value;
+    if (!selVal) {
+      // 未選擇車輛時 Number("") 會得 NaN → 送出 404，先擋下
+      showToast("請先選擇要刪除的車輛", "error");
+      return;
+    }
+    const vid = Number(selVal);
     const confirmed = document.getElementById("vm-del-confirm").checked;
     if (!confirmed) {
       showToast("請先勾選「我確認刪除這輛車及其所有資料」", "error");
