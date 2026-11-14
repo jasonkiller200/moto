@@ -101,8 +101,16 @@ app/
 ├── templates/
 │   └── index.html           主頁面 HTML5 結構（含保養表單、履歷表、零件庫卡片、燈箱與管理彈窗）
 └── static/
-    ├── css/
-    │   └── style.css        響應式 RWD 樣式表（桌機雙欄 + 手機自適應）
+    ├── css/                 模組化 CSS（index.html 依序載入，cascade 順序 = 檔案順序）
+    │   ├── fonts.css        自架字型 @font-face（Inter & JetBrains Mono woff2）
+    │   ├── base.css         設計變數 (:root)、reset、body、.hidden、.ic 圖示
+    │   ├── layout.css       頂部導覽列、車輛分頁、工作站雙欄布局
+    │   ├── components.css   徽章/按鈕、表單、快速零件、照片牆、KPI 卡、subtabs
+    │   ├── records.css      履歷工單表、原廠料件庫卡片、空狀態
+    │   ├── overlays.css     彈窗、全螢幕燈箱、Toast
+    │   ├── responsive.css   響應式斷點（1024px / 640px）
+    │   ├── ai-assistant.css AI 維修助手（SDK 模式）面板與對話 UI
+    │   └── inventory.css    保養到期提醒 chips、零件庫存管理
     └── js/                  模組化 ES6 JavaScript
         ├── main.js          主程式入口與分頁協調器
         ├── api.js           Fetch REST API 封裝

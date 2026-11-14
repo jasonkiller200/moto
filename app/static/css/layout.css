@@ -1,0 +1,353 @@
+/* ==================== Topbar & Vehicle Tabs (機修控制台頂部) ==================== */
+.topbar {
+  background: linear-gradient(180deg, #0d131d 0%, #080c12 100%);
+  color: #f8fafc;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.6);
+  border-bottom: 2px solid var(--primary);
+}
+
+.topbar-inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-icon {
+  font-size: 1.85rem;
+  line-height: 1;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.8));
+}
+
+.brand-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #f1f5f9;
+}
+
+.brand-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vehicle-tabs-bar {
+  background: rgba(11, 15, 23, 0.95);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.vehicle-tabs {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.vehicle-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 10px 16px;
+  cursor: pointer;
+  border-bottom: 3px solid transparent;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: all 0.16s ease;
+}
+
+.vehicle-tab:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.vehicle-tab.active {
+  color: #ffffff;
+  border-bottom-color: var(--primary);
+  background: rgba(220, 38, 38, 0.16);
+  font-weight: 700;
+  box-shadow: inset 0 -2px 10px rgba(220, 38, 38, 0.35);
+}
+
+.vehicle-tab-tag {
+  font-size: 0.72rem;
+  font-family: var(--font-mono);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* ==================== Main Workspace Layout (機修工作站面板) ==================== */
+.workspace {
+  max-width: 1400px;
+  margin: 20px auto;
+  padding: 0 20px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* 開頁載入失敗（區網斷線 / 主機未啟動）提示卡 */
+.bootstrap-error-card {
+  background: var(--accent-red-soft);
+  border: 1px solid var(--accent-red-border);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+  box-shadow: var(--shadow-md);
+}
+.bootstrap-error-card p {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--accent-red-hover);
+  max-width: 560px;
+  line-height: 1.6;
+}
+.bootstrap-error-card .btn {
+  min-width: 160px;
+}
+
+.vehicle-hero-bar {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  padding: 20px 24px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+  position: relative;
+  overflow: hidden;
+}
+
+.vehicle-hero-bar::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+}
+
+.vehicle-hero-info {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex: 1;
+  min-width: 300px;
+}
+
+.vehicle-hero-icon {
+  font-size: 2.2rem;
+  line-height: 1;
+  background: linear-gradient(145deg, #1c2635 0%, #131a24 100%);
+  border: 1px solid var(--border-strong);
+  width: 58px;
+  height: 58px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.1), 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+
+.vehicle-hero-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vehicle-hero-name {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+}
+
+/* 3D 模擬金屬壓印車牌 (台灣/國際規格金屬質感 + 防盜螺絲孔) */
+.plate-badge {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  padding: 3px 14px;
+  font-family: var(--font-mono);
+  font-size: 0.94rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 60%, #e2e8f0 100%);
+  color: #0b0f17;
+  border: 2px solid #000000;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 1);
+  text-transform: uppercase;
+}
+
+.plate-badge::before,
+.plate-badge::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #64748b;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.plate-badge::before {
+  left: 4px;
+}
+
+.plate-badge::after {
+  right: 4px;
+}
+
+.vehicle-hero-meta-row {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.vehicle-hero-spec {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.hero-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  background: rgba(11, 15, 23, 0.85);
+  border: 1px solid var(--border-color);
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  transition: all 0.15s ease;
+}
+
+.hero-meta-item strong {
+  color: var(--accent-cyan);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.hero-meta-copy {
+  cursor: pointer;
+}
+
+.hero-meta-copy:hover {
+  border-color: var(--accent-cyan-border);
+  background: var(--accent-cyan-soft);
+  color: var(--accent-cyan);
+}
+
+/* 目前里程：hero 列內嵌編輯框（點「更新」後原地切換） */
+.odo-edit-input {
+  width: 110px;
+  padding: 2px 8px;
+  font-size: 0.82rem;
+  font-family: var(--font-mono);
+  color: var(--accent-cyan);
+  background: rgba(11, 15, 23, 0.9);
+  border: 1px solid var(--accent-cyan-border);
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+
+.odo-edit-unit {
+  color: var(--text-muted);
+}
+
+.modal-lg {
+  max-width: 1120px;
+}
+
+.vehicle-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  padding: 20px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.card-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+}
+

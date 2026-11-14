@@ -1,0 +1,91 @@
+/* ==========================================================================
+   頂級黑手智慧車庫管理系統 — 原生響應式樣式表 (RWD Desktop & Mobile)
+   ========================================================================== */
+
+:root {
+  /* 專業黑手智慧車庫工作站 (Pro Mechanic Garage Console) 設計規範 */
+  --bg-page: #0b0f17;
+  --bg-card: #131a24;
+  --bg-card-hover: #192230;
+  --bg-subtle: #1c2635;
+  --bg-header: #080c12;
+  --bg-header-surface: #0f1520;
+
+  --text-main: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #8393a5;
+  --border-color: #243242;
+  --border-strong: #36485e;
+
+  /* Snap-on / Brembo 專業賽事機修紅 */
+  --primary: #dc2626;
+  --primary-hover: #ef4444;
+  --primary-soft: rgba(220, 38, 38, 0.16);
+
+  --accent-red: #ef4444;
+  --accent-red-hover: #f87171;
+  --accent-red-soft: rgba(239, 68, 68, 0.16);
+  --accent-red-border: rgba(239, 68, 68, 0.4);
+
+  /* 機油與轉速錶琥珀金 (Odometer & Warning Telemetry) */
+  --accent-amber: #f59e0b;
+  --accent-amber-hover: #fbbf24;
+  --accent-amber-soft: rgba(245, 158, 11, 0.16);
+  --accent-amber-border: rgba(245, 158, 11, 0.4);
+
+  /* 電系與原廠料件天藍 (OEM Specs & Telemetry) */
+  --accent-cyan: #38bdf8;
+  --accent-cyan-hover: #7dd3fc;
+  --accent-cyan-soft: rgba(56, 189, 248, 0.16);
+  --accent-cyan-border: rgba(56, 189, 248, 0.35);
+
+  /* 檢測健康綠 (Healthy & Completed) */
+  --success: #22c55e;
+  --success-soft: rgba(34, 197, 94, 0.16);
+  --danger: #ef4444;
+  --danger-hover: #dc2626;
+  --danger-soft: rgba(239, 68, 68, 0.16);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  /* 沉浸式工作站多層立體光影 */
+  --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 6px 20px -2px rgba(0, 0, 0, 0.6), 0 0 1px 1px rgba(255, 255, 255, 0.04);
+  --shadow-lg: 0 20px 48px -4px rgba(0, 0, 0, 0.8), 0 0 1px 1px rgba(255, 255, 255, 0.06);
+
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, "Courier New", monospace;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background-color: var(--bg-page);
+  color: var(--text-main);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(220, 38, 38, 0.05) 0%, transparent 65%),
+    linear-gradient(180deg, #0b0f17 0%, #080c12 100%);
+  background-attachment: fixed;
+  min-height: 100vh;
+}
+
+.hidden {
+  display: none !important;
+}
+
+
+/* ==================== 內嵌 SVG 圖示 (Lucide style, icons.js) ==================== */
+.ic {
+  display: inline-flex;
+  vertical-align: -0.15em;
+  flex-shrink: 0;
+}
