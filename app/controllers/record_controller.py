@@ -1,6 +1,7 @@
 """保養紀錄業務邏輯：新增／編輯／刪除，以及單次保養多張照片檔案存取與清理。"""
 import os
 import re
+from datetime import date
 
 from config import MEDIA_DIR
 from ..models import RecordModel, Record
@@ -96,10 +97,21 @@ class RecordController:
         date_str = date_val.isoformat() if hasattr(date_val, "isoformat") else str(date_val).strip()
         if not date_str:
             raise ValueError("保養日期不能為空")
+        try:
+            date.fromisoformat(date_str)
+        except (TypeError, ValueError):
+            raise ValueError("保養日期格式不正確（需 YYYY-MM-DD）") from None
 
         odometer = int(data.get("odometer") or 0)
         if odometer < 0:
             raise ValueError("里程數不能為負數")
+
+        try:
+            cost = float(data.get("cost") or 0)
+        except (TypeError, ValueError):
+            raise ValueError("花費金額格式不正確") from None
+        if cost < 0:
+            raise ValueError("花費金額不能為負數")
 
         stamp = date_str.replace("-", "")
         prefix = f"v{vehicle_id}_{odometer}_{stamp}"
@@ -140,7 +152,7 @@ class RecordController:
             "odometer": odometer,
             "categories": cat_list,
             "oil_spec": str(data.get("oil_spec") or "").strip(),
-            "cost": float(data.get("cost") or 0),
+            "cost": cost,
             "photo_names": final_photos,
             "notes": str(data.get("notes") or "").strip(),
         }
