@@ -22,9 +22,17 @@ export function initRecordList({ onRecordsChanged }) {
   searchInput?.addEventListener("input", () => renderRecordList());
   emptyAddBtn?.addEventListener("click", () => openRecordModal(null));
 
-  // 表頭點擊排序：日期 / 里程數（點同一欄位再切換升冪降冪）
-  document.getElementById("th-records-date")?.addEventListener("click", () => toggleRecordSort("date"));
-  document.getElementById("th-records-odo")?.addEventListener("click", () => toggleRecordSort("odo"));
+  // 表頭點擊排序：日期 / 里程數（點同一欄位再切換升冪降冪；鍵盤 Enter / 空白鍵同效）
+  [["th-records-date", "date"], ["th-records-odo", "odo"]].forEach(([id, field]) => {
+    const th = document.getElementById(id);
+    th?.addEventListener("click", () => toggleRecordSort(field));
+    th?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggleRecordSort(field);
+      }
+    });
+  });
 }
 
 function toggleRecordSort(field) {
@@ -83,16 +91,17 @@ export function renderRecordList() {
     return true;
   });
 
-  // 表頭排序箭頭（active = 目前排序欄位）
-  const setArrow = (arrowId, field) => {
+  // 表頭排序箭頭（active = 目前排序欄位；同時同步 aria-sort 供螢幕讀取器）
+  const setArrow = (arrowId, field, thId) => {
     const el = document.getElementById(arrowId);
     if (!el) return;
     const active = state.recordSort.field === field;
     el.textContent = active ? (state.recordSort.dir === "desc" ? "↓" : "↑") : "↕";
     el.classList.toggle("active", active);
+    document.getElementById(thId)?.setAttribute("aria-sort", active ? (state.recordSort.dir === "desc" ? "descending" : "ascending") : "none");
   };
-  setArrow("sort-arrow-date", "date");
-  setArrow("sort-arrow-odo", "odo");
+  setArrow("sort-arrow-date", "date", "th-records-date");
+  setArrow("sort-arrow-odo", "odo", "th-records-odo");
 
   // 排序（預設依里程降冪與後端一致；ISO 日期字串可直接字典序比較）
   const { field: sortField, dir: sortDir } = state.recordSort;
@@ -141,6 +150,9 @@ export function renderRecordList() {
       tr.classList.add("editing-row");
     }
 
+    // 無障礙：整列可聚焦、Enter / 空白鍵展開明細
+    tr.setAttribute("tabindex", "0");
+
     const recCats = rec.categories || (rec.category ? [rec.category] : []);
     const photos = rec.photo_urls || [];
     let photoCellHtml = `<span class="text-muted">—</span>`;
@@ -160,6 +172,7 @@ export function renderRecordList() {
     }
 
     const expanded = state.expandedRecordId === rec.id;
+    tr.setAttribute("aria-expanded", String(expanded));
     const catBadges = recCats.length
       ? recCats.map((c) => `<span class="badge badge-category" style="margin: 0 4px 2px 0;">${escapeHtml(c)}</span>`).join("")
       : `<span class="text-muted">—</span>`;
@@ -192,6 +205,15 @@ export function renderRecordList() {
     // 點擊列展開 / 收合明細（按鈕、照片、連結不觸發）
     tr.addEventListener("click", (e) => {
       if (e.target.closest("button, a, img, label, input, select, textarea")) return;
+      state.expandedRecordId = expanded ? null : rec.id;
+      renderRecordList();
+    });
+
+    // 鍵盤展開 / 收合明細（Enter / 空白鍵，與點擊同效）
+    tr.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      if (e.target.closest("button, a, img, label, input, select, textarea")) return;
+      e.preventDefault();
       state.expandedRecordId = expanded ? null : rec.id;
       renderRecordList();
     });

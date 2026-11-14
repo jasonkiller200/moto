@@ -6,6 +6,7 @@
 import { api } from "../api.js";
 import { state, getVehicleById } from "../state.js";
 import { escapeHtml, showToast } from "./toast.js";
+import { registerModal, openModal, closeModal } from "./focusManager.js";
 
 let onVehiclesChangedCallback = null;
 
@@ -46,6 +47,9 @@ export function initVehicleModal({ onVehiclesChanged }) {
   document.querySelectorAll('[data-close-modal="vehicle-modal"]').forEach((btn) => {
     btn.addEventListener("click", closeVehicleModal);
   });
+
+  // 登記焦點管理：開啟移焦點、Esc 關閉、關閉還原焦點
+  registerModal(document.getElementById("vehicle-modal"), closeVehicleModal);
 
   // 新增車輛：車種切換時控制齒輪油勾選框
   const addTypeSelect = document.getElementById("vm-add-type");
@@ -225,9 +229,9 @@ function populateEditVehicleFields(vehicleId) {
 
 export function openVehicleModal() {
   syncVehicleModalOptions();
-  document.getElementById("vehicle-modal")?.classList.remove("hidden");
+  openModal(document.getElementById("vehicle-modal"), () => document.getElementById("vm-add-name"));
 }
 
 export function closeVehicleModal() {
-  document.getElementById("vehicle-modal")?.classList.add("hidden");
+  closeModal(document.getElementById("vehicle-modal"));
 }

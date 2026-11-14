@@ -2,6 +2,8 @@
  * 多張照片全螢幕檢視燈箱 (Lightbox Gallery)
  */
 
+import { registerModal, openModal, closeModal } from "./focusManager.js";
+
 let currentUrls = [];
 let currentIndex = 0;
 let currentCaption = "";
@@ -50,16 +52,19 @@ export function openLightbox(urls, startIndex = 0, caption = "") {
   currentIndex = Math.max(0, Math.min(startIndex, currentUrls.length - 1));
   currentCaption = caption;
 
-  modalEl().classList.remove("hidden");
+  openModal(modalEl(), () => document.getElementById("lightbox-close"));
   renderCurrentSlide();
 }
 
 export function closeLightbox() {
-  modalEl().classList.add("hidden");
+  closeModal(modalEl());
   imgEl().src = "";
 }
 
 export function initLightbox() {
+  // 登記焦點管理：開啟移焦點、Esc 關閉（由 focusManager 統一處理）、關閉還原焦點
+  registerModal(modalEl(), closeLightbox);
+
   document.getElementById("lightbox-close")?.addEventListener("click", closeLightbox);
 
   prevBtn()?.addEventListener("click", () => {
@@ -82,7 +87,7 @@ export function initLightbox() {
 
   document.addEventListener("keydown", (e) => {
     if (modalEl()?.classList.contains("hidden")) return;
-    if (e.key === "Escape") closeLightbox();
+    // Esc 關閉由 focusManager 統一處理（只關最上層）
     if (e.key === "ArrowLeft" && currentUrls.length > 1) {
       currentIndex = (currentIndex - 1 + currentUrls.length) % currentUrls.length;
       renderCurrentSlide();

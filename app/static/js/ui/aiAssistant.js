@@ -8,6 +8,7 @@ import { icon } from "../icons.js";
 import { state, getActiveVehicle } from "../state.js";
 import { escapeHtml, showToast } from "./toast.js";
 import { openLightbox } from "./lightbox.js";
+import { registerModal, openModal, closeModal } from "./focusManager.js";
 
 // 依車輛 ID 保存「對話清單 (sessions)」、「當前選中的 sessionId」與「當前顯示的訊息陣列」
 const vehicleChatState = new Map();
@@ -629,7 +630,7 @@ async function sendPrompt(promptText) {
 export async function openAiDrawer() {
   const backdrop = document.getElementById("ai-drawer-backdrop");
   if (!backdrop) return;
-  backdrop.classList.remove("hidden");
+  openModal(backdrop, () => document.getElementById("ai-chat-input"));
   await syncAiAssistantVehicleHeader();
 
   try {
@@ -644,7 +645,7 @@ export async function openAiDrawer() {
 }
 
 export function closeAiDrawer() {
-  document.getElementById("ai-drawer-backdrop")?.classList.add("hidden");
+  closeModal(document.getElementById("ai-drawer-backdrop"));
 }
 
 function syncSettingsForm() {
@@ -673,6 +674,9 @@ export function initAiAssistant() {
   backdrop?.addEventListener("click", (e) => {
     if (e.target === backdrop) closeAiDrawer();
   });
+
+  // 登記焦點管理：開啟移焦點、Esc 關閉、關閉還原焦點
+  registerModal(backdrop, closeAiDrawer);
 
   // 切換設定面板
   document.getElementById("btn-toggle-ai-settings")?.addEventListener("click", () => {

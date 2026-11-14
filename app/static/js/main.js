@@ -112,13 +112,23 @@ function renderVehicleHeroBar() {
     metaRowEl.innerHTML = items.join("");
 
     metaRowEl.querySelectorAll("[data-copy]").forEach((el) => {
-      el.addEventListener("click", async () => {
+      // 無障礙：可聚焦，Enter / 空白鍵與點擊同效
+      el.setAttribute("role", "button");
+      el.setAttribute("tabindex", "0");
+      const copyEngineNo = async () => {
         const val = el.getAttribute("data-copy") || "";
         try {
           await navigator.clipboard.writeText(val);
           showToast(`已複製引擎號碼：${val}`, "success");
         } catch (_) {
           showToast(`引擎號碼：${val}`, "success");
+        }
+      };
+      el.addEventListener("click", copyEngineNo);
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          copyEngineNo();
         }
       });
     });
@@ -357,12 +367,17 @@ async function initApp() {
     });
   });
 
-  // 點擊 KPI 卡片切換對應分頁
-  document.getElementById("kpi-records-card")?.addEventListener("click", () => {
-    switchSubTab("records");
-  });
-  document.getElementById("kpi-parts-card")?.addEventListener("click", () => {
-    switchSubTab("parts");
+  // 點擊 KPI 卡片切換對應分頁（鍵盤 Enter / 空白鍵同效）
+  [["kpi-records-card", "records"], ["kpi-parts-card", "parts"]].forEach(([id, tab]) => {
+    const card = document.getElementById(id);
+    if (!card) return;
+    card.addEventListener("click", () => switchSubTab(tab));
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        switchSubTab(tab);
+      }
+    });
   });
 
   // 保養履歷工具列：CSV 匯出 / 列印履歷單

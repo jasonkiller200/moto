@@ -8,6 +8,7 @@ import { icon } from "../icons.js";
 import { escapeHtml, showToast } from "./toast.js";
 import { openLightbox } from "./lightbox.js";
 import { openRecordModal } from "./recordForm.js";
+import { registerModal, openModal, closeModal } from "./focusManager.js";
 
 let stagedPartFiles = [];
 let keptExistingPartPhotos = [];
@@ -41,6 +42,9 @@ export function initPartLibrary({ onPartsChanged, onSwitchToRecordsTab }) {
   document.querySelectorAll('[data-close-modal="part-modal"]').forEach((btn) => {
     btn.addEventListener("click", closePartModal);
   });
+
+  // 登記焦點管理：開啟移焦點、Esc 關閉、關閉還原焦點
+  registerModal(document.getElementById("part-modal"), closePartModal);
 }
 
 export function syncPartFilterOptions() {
@@ -291,11 +295,11 @@ export function openPartModal(part = null) {
   renderExistingPartPhotos();
   renderStagedPartPhotos();
 
-  document.getElementById("part-modal").classList.remove("hidden");
+  openModal(document.getElementById("part-modal"), () => document.getElementById("p-name"));
 }
 
 export function closePartModal() {
-  document.getElementById("part-modal")?.classList.add("hidden");
+  closeModal(document.getElementById("part-modal"));
   state.editingPart = null;
   stagedPartFiles = [];
   keptExistingPartPhotos = [];

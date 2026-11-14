@@ -8,6 +8,7 @@ import { state, getActiveVehicle } from "../state.js";
 import { icon } from "../icons.js";
 import { escapeHtml, showToast, todayIsoString } from "./toast.js";
 import { openLightbox } from "./lightbox.js";
+import { registerModal, openModal, closeModal } from "./focusManager.js";
 
 // 暫存待上傳的新照片 File 陣列（支援多次選檔累加與單張移除）
 let stagedFiles = [];
@@ -32,6 +33,9 @@ export function initRecordForm({ onRecordSaved, onSwitchVehicle, onGotoPartsTab 
   document.querySelectorAll('[data-close-modal="record-modal"]').forEach((btn) => {
     btn.addEventListener("click", () => closeRecordModal());
   });
+
+  // 登記焦點管理：開啟移焦點、Esc 關閉、關閉還原焦點
+  registerModal(document.getElementById("record-modal"), closeRecordModal);
 
   vehicleSelect?.addEventListener("change", async (e) => {
     const newVid = Number(e.target.value);
@@ -80,11 +84,11 @@ export function openRecordModal(record = null, prefillPart = null) {
     }
   }
 
-  document.getElementById("record-modal")?.classList.remove("hidden");
+  openModal(document.getElementById("record-modal"), () => document.getElementById("f-date"));
 }
 
 export function closeRecordModal() {
-  document.getElementById("record-modal")?.classList.add("hidden");
+  closeModal(document.getElementById("record-modal"));
   state.editingRecord = null;
   stagedFiles = [];
   keptExistingPhotos = [];
@@ -341,7 +345,7 @@ export function startEditRecord(record) {
 }
 
 export function cancelEditRecord(rerenderList = true) {
-  document.getElementById("record-modal")?.classList.add("hidden");
+  closeModal(document.getElementById("record-modal"));
   state.editingRecord = null;
   stagedFiles = [];
   keptExistingPhotos = [];
@@ -396,7 +400,7 @@ async function handleFormSubmit(e) {
     }
 
     showToast(res.message || "儲存成功！", "success");
-    document.getElementById("record-modal")?.classList.add("hidden");
+    closeModal(document.getElementById("record-modal"));
     state.editingRecord = null;
     stagedFiles = [];
     keptExistingPhotos = [];

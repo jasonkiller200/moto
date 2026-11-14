@@ -87,7 +87,7 @@
 
     <!-- KPI 統計卡片 -->
     <section class="kpi-grid">
-      <div class="kpi-card kpi-clickable" id="kpi-records-card" title="點擊檢視保養履歷明細">
+      <div class="kpi-card kpi-clickable" id="kpi-records-card" role="button" tabindex="0" title="點擊檢視保養履歷明細">
         <span class="kpi-label">累計保養次數</span>
         <strong class="kpi-value" id="kpi-records-count">0 次</strong>
       </div>
@@ -99,7 +99,7 @@
         <span class="kpi-label">最近保養里程</span>
         <strong class="kpi-value" id="kpi-latest-odometer">0 km</strong>
       </div>
-      <div class="kpi-card kpi-clickable" id="kpi-parts-card" title="點擊切換至常用原廠零件庫">
+      <div class="kpi-card kpi-clickable" id="kpi-parts-card" role="button" tabindex="0" title="點擊切換至常用原廠零件庫">
         <span class="kpi-label">常用原廠零件庫</span>
         <strong class="kpi-value kpi-parts" id="kpi-parts-count">0 項</strong>
       </div>
@@ -164,8 +164,8 @@
           <table class="data-table" id="records-table">
             <thead>
               <tr>
-                <th class="sortable" id="th-records-date" title="點擊依日期排序（再點一次切換升冪／降冪）">日期 <span class="sort-arrow" id="sort-arrow-date">↕</span></th>
-                <th class="sortable" id="th-records-odo" title="點擊依里程數排序（再點一次切換升冪／降冪）">里程數 <span class="sort-arrow" id="sort-arrow-odo">↓</span></th>
+                <th class="sortable" id="th-records-date" role="button" tabindex="0" aria-sort="none" title="點擊依日期排序（再點一次切換升冪／降冪）">日期 <span class="sort-arrow" id="sort-arrow-date">↕</span></th>
+                <th class="sortable" id="th-records-odo" role="button" tabindex="0" aria-sort="none" title="點擊依里程數排序（再點一次切換升冪／降冪）">里程數 <span class="sort-arrow" id="sort-arrow-odo">↓</span></th>
                 <th>保養項目</th>
                 <th>油品 / 零件規格</th>
                 <th>花費</th>
@@ -709,7 +709,7 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- 模組化 ES6 JavaScript 入口 -->
-  <script type="module" src="/static/js/main.js?v=22"></script>
+  <script type="module" src="/static/js/main.js?v=23"></script>
   <script type="module">
     // 靜態 HTML 中的 [data-icon] 佔位 → 內嵌 Lucide SVG
     import { icon } from "/static/js/icons.js";
