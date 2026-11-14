@@ -126,9 +126,11 @@ function renderMarkdown(rawText) {
   if (!rawText) return "";
   let html = escapeHtml(String(rawText));
 
-  // 程式碼區塊 ```...```
-  html = html.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, _lang, code) => {
-    return `<pre class="ai-code-block"><code>${code.trim()}</code></pre>`;
+  // 程式碼區塊 ```...```：先以唯一佔位元取代，避免多行程式碼被下方逐行 <p> 包裝拆散
+  const codeBlocks = [];
+  html = html.replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, (_m, code) => {
+    codeBlocks.push(`<pre class="ai-code-block"><code>${code.replace(/\s+$/, "")}</code></pre>`);
+    return `\n%%AICODE${codeBlocks.length - 1}%%\n`;
   });
 
   // Markdown 表格轉換
@@ -159,6 +161,11 @@ function renderMarkdown(rawText) {
 
   for (let i = 0; i < lines.length; i++) {
     const trimmed = lines[i].trim();
+    const codeRef = trimmed.match(/^%%AICODE(\d+)%%$/);
+    if (codeRef) {
+      out.push(codeBlocks[Number(codeRef[1])]);
+      continue;
+    }
     if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
       if (/^\|[\s\-:|]+\|$/.test(trimmed)) {
         inTable = true;
@@ -271,10 +278,13 @@ async function loadSessionsForActiveVehicle(forceSelectSessionId = undefined) {
     renderMessages();
     return;
   }
+  await loadSessionsForVehicle(vehicle.id, forceSelectSessionId);
+}
 
-  const vState = getVehicleState(vehicle.id);
+async function loadSessionsForVehicle(vehicleId, forceSelectSessionId = undefined) {
+  const vState = getVehicleState(vehicleId);
   try {
-    const res = await api.listAiSessions(vehicle.id);
+    const res = await api.listAiSessions(vehicleId);
     vState.sessions = res.sessions || [];
 
     if (forceSelectSessionId !== undefined) {
@@ -290,7 +300,7 @@ async function loadSessionsForActiveVehicle(forceSelectSessionId = undefined) {
     }
 
     if (vState.activeSessionId) {
-      await loadSessionMessages(vehicle.id, vState.activeSessionId);
+      await loadSessionMessages(vehicleId, vState.activeSessionId);
     } else {
       vState.conversationId = null;
       vState.messages = [];
@@ -305,14 +315,18 @@ async function loadSessionsForActiveVehicle(forceSelectSessionId = undefined) {
 
 async function loadSessionMessages(vehicleId, sessionId) {
   const vState = getVehicleState(vehicleId);
+  // 快速切換對話時，捨棄較早發出但較晚回傳的過期回應，避免內容錯位
+  const seq = (vState.loadSeq = (vState.loadSeq || 0) + 1);
   try {
     const res = await api.getAiSessionDetail(sessionId);
+    if (seq !== vState.loadSeq) return;
     if (res.session) {
       vState.activeSessionId = res.session.id;
       vState.conversationId = res.session.sdk_conversation_id || null;
       vState.messages = res.session.messages || [];
     }
   } catch (err) {
+    if (seq !== vState.loadSeq) return;
     showToast(err.message || "載入對話紀錄失敗", "error");
   }
 }
@@ -524,6 +538,9 @@ async function sendPrompt(promptText) {
     "請幫我仔細辨識並分析上傳的圖片／文件內容（擷取關鍵資訊、規格料號或車況診斷建議）。";
 
   const vehicle = getActiveVehicle();
+  // 送出時鎖定車輛 ID：輪詢期間（最長 150s）使用者可能切換車輛，
+  // 若回傳後再讀 getActiveVehicle() 會把回應寫入錯誤車輛的對話狀態
+  const targetVehicleId = vehicle ? vehicle.id : null;
   const vState = getVehicleState(vehicle?.id);
   const inputEl = document.getElementById("ai-chat-input");
   const sendBtn = document.getElementById("btn-ai-send");
@@ -589,7 +606,7 @@ async function sendPrompt(promptText) {
       vState.conversationId = res.conversation_id;
     }
 
-    await loadSessionsForActiveVehicle(vState.activeSessionId);
+    await loadSessionsForVehicle(targetVehicleId, vState.activeSessionId);
   } catch (err) {
     vState.messages.push({
       role: "assistant",
@@ -600,7 +617,7 @@ async function sendPrompt(promptText) {
     if (String(err.message || "").includes("API Key") || String(err.message || "").includes("GEMINI_API_KEY")) {
       document.getElementById("ai-settings-panel")?.classList.remove("hidden");
     }
-    await loadSessionsForActiveVehicle(vState.activeSessionId);
+    await loadSessionsForVehicle(targetVehicleId, vState.activeSessionId);
   } finally {
     isSending = false;
     if (sendBtn) sendBtn.disabled = false;
