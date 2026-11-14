@@ -16,14 +16,14 @@
   <!-- 專業黑手機修工作站與等寬數據字型 (Inter & JetBrains Mono，自架 woff2) -->
   <link rel="stylesheet" href="/static/css/fonts.css" />
   <!-- 模組化樣式表：依 cascade 順序載入（base → layout → components → records → overlays → responsive → ai-assistant → inventory） -->
-  <link rel="stylesheet" href="/static/css/base.css?v=26" />
-  <link rel="stylesheet" href="/static/css/layout.css?v=26" />
-  <link rel="stylesheet" href="/static/css/components.css?v=26" />
-  <link rel="stylesheet" href="/static/css/records.css?v=26" />
-  <link rel="stylesheet" href="/static/css/overlays.css?v=26" />
-  <link rel="stylesheet" href="/static/css/responsive.css?v=26" />
-  <link rel="stylesheet" href="/static/css/ai-assistant.css?v=26" />
-  <link rel="stylesheet" href="/static/css/inventory.css?v=26" />
+  <link rel="stylesheet" href="/static/css/base.css?v=27" />
+  <link rel="stylesheet" href="/static/css/layout.css?v=27" />
+  <link rel="stylesheet" href="/static/css/components.css?v=27" />
+  <link rel="stylesheet" href="/static/css/records.css?v=27" />
+  <link rel="stylesheet" href="/static/css/overlays.css?v=27" />
+  <link rel="stylesheet" href="/static/css/responsive.css?v=27" />
+  <link rel="stylesheet" href="/static/css/ai-assistant.css?v=27" />
+  <link rel="stylesheet" href="/static/css/inventory.css?v=27" />
 </head>
 <body>
   <!-- 頂部導覽列 -->
@@ -428,55 +428,8 @@
       </div>
       <div class="modal-body">
         <div class="vehicle-mgmt-grid">
-          <!-- 區塊 1：新增車輛 -->
-          <div class="mgmt-box">
-            <h4><span data-icon="plus"></span> 新增車輛</h4>
-            <form id="form-add-vehicle">
-              <div class="form-row-2">
-                <div class="form-group">
-                  <label for="vm-add-name">車輛名稱 <span class="required">*</span></label>
-                  <input type="text" id="vm-add-name" class="form-control" placeholder="例：老爸的 RAV4" required />
-                </div>
-                <div class="form-group">
-                  <label for="vm-add-plate">車牌號碼</label>
-                  <input type="text" id="vm-add-plate" class="form-control" placeholder="例：ABC-1234" />
-                </div>
-              </div>
-              <div class="form-row-2">
-                <div class="form-group">
-                  <label for="vm-add-type">車種</label>
-                  <select id="vm-add-type" class="form-control">
-                    <option value="機車">機車</option>
-                    <option value="汽車">汽車</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label for="vm-add-engine">引擎號碼</label>
-                  <input type="text" id="vm-add-engine" class="form-control" placeholder="例：G7123456" />
-                </div>
-              </div>
-              <div class="form-row-2">
-                <div class="form-group">
-                  <label for="vm-add-mfg-date">出廠年月</label>
-                  <input type="month" id="vm-add-mfg-date" class="form-control" />
-                </div>
-                <div class="form-group">
-                  <label for="vm-add-issue-date">發照日期</label>
-                  <input type="date" id="vm-add-issue-date" class="form-control" />
-                </div>
-              </div>
-              <div class="form-group checkbox-group" id="vm-add-gear-wrap">
-                <label class="checkbox-label">
-                  <input type="checkbox" id="vm-add-gear" checked />
-                  <span>使用齒輪油（機車專用）</span>
-                </label>
-              </div>
-              <button type="submit" class="btn btn-primary btn-block"><span data-icon="plus"></span> 建立新車輛</button>
-            </form>
-          </div>
-
-          <!-- 區塊 2：修改車輛設定 -->
-          <div class="mgmt-box">
+          <!-- 左欄：修改車輛設定（最常用主面板） -->
+          <div class="mgmt-box mgmt-box-main">
             <h4><span data-icon="settings"></span> 修改車輛設定</h4>
             <form id="form-edit-vehicle">
               <div class="form-group">
@@ -513,52 +466,102 @@
                   <input type="date" id="vm-edit-issue-date" class="form-control" />
                 </div>
               </div>
-              <div class="form-group">
-                <label for="vm-edit-cats">保養項目清單（每行一項）</label>
-                <textarea id="vm-edit-cats" class="form-control" rows="4" required></textarea>
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="vm-edit-cats">保養項目清單（每行一項）</label>
+                  <textarea id="vm-edit-cats" class="form-control" rows="5" required></textarea>
+                </div>
+                <div class="form-group">
+                  <label for="vm-edit-intervals">保養間距（項目: 公里, 天數）</label>
+                  <textarea
+                    id="vm-edit-intervals"
+                    class="form-control"
+                    style="font-family: var(--font-mono); font-size: 13px;"
+                    rows="5"
+                    placeholder="例：&#10;機油: 1500, 180&#10;齒輪油: 6000, 365&#10;其他: 0, 0"
+                  ></textarea>
+                </div>
               </div>
-              <div class="form-group">
-                <label for="vm-edit-intervals">
-                  保養間距設定（每行「項目: 公里間距, 天數間距」；0 = 該維度不提醒）
-                </label>
-                <textarea
-                  id="vm-edit-intervals"
-                  class="form-control"
-                  style="font-family: var(--font-mono); font-size: 13px;"
-                  rows="4"
-                  placeholder="例：&#10;機油: 1500, 180&#10;齒輪油: 6000, 365&#10;其他: 0, 0"
-                ></textarea>
-                <p class="field-hint">到期提醒會顯示在車輛卡片下方，逾 80% 間距轉為「快到期」、達間距轉為「已到期」。</p>
-              </div>
+              <p class="field-hint">間距填 0 代表該維度不提醒；逾 80% 顯示「快到期」、達間距顯示「已到期」。</p>
               <div class="form-group checkbox-group" id="vm-edit-gear-wrap">
                 <label class="checkbox-label">
                   <input type="checkbox" id="vm-edit-gear" />
-                  <span>使用齒輪油</span>
+                  <span>使用齒輪油（機車專用）</span>
                 </label>
               </div>
               <button type="submit" class="btn btn-primary btn-block"><span data-icon="save"></span> 儲存車輛設定</button>
             </form>
           </div>
 
-          <!-- 區塊 3：刪除車輛 -->
-          <div class="mgmt-box mgmt-danger">
-            <h4><span data-icon="trash"></span> 刪除車輛</h4>
-            <form id="form-delete-vehicle">
-              <div class="form-group">
-                <label for="vm-del-select">要刪除的車輛</label>
-                <select id="vm-del-select" class="form-control"></select>
-              </div>
-              <p class="danger-note">
-                <span data-icon="alert"></span> 注意：刪除車輛將會<strong>永久刪除該車所有保養紀錄、常用零件庫與所有上傳的照片檔案</strong>，無法復原。
-              </p>
-              <div class="form-group checkbox-group">
-                <label class="checkbox-label">
-                  <input type="checkbox" id="vm-del-confirm" />
-                  <span>我確認刪除這輛車及其所有資料</span>
-                </label>
-              </div>
-              <button type="submit" class="btn btn-danger btn-block"><span data-icon="trash"></span> 永久刪除車輛</button>
-            </form>
+          <!-- 右欄：新增車輛 + 刪除車輛 -->
+          <div class="vehicle-mgmt-side">
+            <!-- 區塊 1：新增車輛 -->
+            <div class="mgmt-box">
+              <h4><span data-icon="plus"></span> 新增車輛</h4>
+              <form id="form-add-vehicle">
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="vm-add-name">車輛名稱 <span class="required">*</span></label>
+                    <input type="text" id="vm-add-name" class="form-control" placeholder="例：老爸的 RAV4" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="vm-add-plate">車牌號碼</label>
+                    <input type="text" id="vm-add-plate" class="form-control" placeholder="例：ABC-1234" />
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="vm-add-type">車種</label>
+                    <select id="vm-add-type" class="form-control">
+                      <option value="機車">機車</option>
+                      <option value="汽車">汽車</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="vm-add-engine">引擎號碼</label>
+                    <input type="text" id="vm-add-engine" class="form-control" placeholder="例：G7123456" />
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="vm-add-mfg-date">出廠年月</label>
+                    <input type="month" id="vm-add-mfg-date" class="form-control" />
+                  </div>
+                  <div class="form-group">
+                    <label for="vm-add-issue-date">發照日期</label>
+                    <input type="date" id="vm-add-issue-date" class="form-control" />
+                  </div>
+                </div>
+                <div class="form-group checkbox-group" id="vm-add-gear-wrap">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="vm-add-gear" checked />
+                    <span>使用齒輪油（機車專用）</span>
+                  </label>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block"><span data-icon="plus"></span> 建立新車輛</button>
+              </form>
+            </div>
+
+            <!-- 區塊 3：刪除車輛 -->
+            <div class="mgmt-box mgmt-danger">
+              <h4><span data-icon="trash"></span> 刪除車輛</h4>
+              <form id="form-delete-vehicle">
+                <div class="form-group">
+                  <label for="vm-del-select">要刪除的車輛</label>
+                  <select id="vm-del-select" class="form-control"></select>
+                </div>
+                <p class="danger-note">
+                  <span data-icon="alert"></span> 刪除車輛將<strong>永久清除該車所有保養紀錄、零件庫與上傳照片</strong>，無法復原。
+                </p>
+                <div class="form-group checkbox-group">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="vm-del-confirm" />
+                    <span>我確認刪除這輛車及其所有資料</span>
+                  </label>
+                </div>
+                <button type="submit" class="btn btn-danger btn-block"><span data-icon="trash"></span> 永久刪除車輛</button>
+              </form>
+            </div>
           </div>
         </div>
       </div>
