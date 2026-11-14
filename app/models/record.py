@@ -17,6 +17,7 @@ class Record:
     categories: list[str] = field(default_factory=list)
     photo_names: list[str] = field(default_factory=list)
     notes: str = ""
+    client_uuid: str = ""
 
     @property
     def category(self) -> str:
@@ -51,10 +52,12 @@ class Record:
             "photo_urls": [f"/media/{p}" for p in self.photo_names],
             "notes": self.notes,
             "label": self.label,
+            "client_uuid": self.client_uuid,
         }
 
 
 def _to_record(row) -> Record:
+    keys = row.keys()
     return Record(
         id=row["id"],
         vehicle_id=row["vehicle_id"],
@@ -65,6 +68,7 @@ def _to_record(row) -> Record:
         categories=parse_item_list(row["category"]),
         photo_names=parse_photo_list(row["photo_name"]),
         notes=row["notes"] or "",
+        client_uuid=(row["client_uuid"] or "") if "client_uuid" in keys else "",
     )
 
 
@@ -95,6 +99,15 @@ class RecordModel:
         return _to_record(row) if row else None
 
     @staticmethod
+    def get_by_client_uuid(client_uuid: str) -> Record | None:
+        token = str(client_uuid or "").strip()
+        if not token:
+            return None
+        with db() as conn:
+            row = conn.execute("SELECT * FROM records WHERE client_uuid=?", (token,)).fetchone()
+        return _to_record(row) if row else None
+
+    @staticmethod
     def for_vehicle(vehicle_id: int) -> list[Record]:
         with db() as conn:
             rows = conn.execute(
@@ -115,10 +128,11 @@ class RecordModel:
     def create(fields: dict) -> int:
         photo_col = _resolve_photos_field(fields)
         cat_col = _resolve_categories_field(fields)
+        client_uuid = str(fields.get("client_uuid") or "").strip()
         with db() as conn:
             cur = conn.execute(
-                "INSERT INTO records (vehicle_id, date, odometer, category, oil_spec, cost, photo_name, notes) "
-                "VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT INTO records (vehicle_id, date, odometer, category, oil_spec, cost, photo_name, notes, client_uuid) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
                 (
                     fields["vehicle_id"],
                     fields["date"],
@@ -128,6 +142,7 @@ class RecordModel:
                     float(fields.get("cost", 0)),
                     photo_col,
                     fields.get("notes", ""),
+                    client_uuid,
                 ),
             )
             return cur.lastrowid

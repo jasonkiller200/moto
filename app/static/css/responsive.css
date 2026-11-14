@@ -11,11 +11,40 @@
 
 @media (max-width: 640px) {
   .topbar-inner {
-    padding: 10px 14px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .brand-title {
+    font-size: 1.05rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .brand-subtitle {
     display: none;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .topbar-actions .btn {
+    flex: 1 1 auto;
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+
+  .vehicle-tabs {
+    padding: 0 10px;
+  }
+
+  .vehicle-tab {
+    padding: 8px 12px;
+    font-size: 0.84rem;
   }
 
   .workspace {
@@ -29,12 +58,29 @@
     align-items: stretch;
   }
 
+  .vehicle-hero-info {
+    min-width: 0;
+    width: 100%;
+  }
+
   .vehicle-hero-actions {
     width: 100%;
   }
 
   .vehicle-hero-actions .btn {
     flex: 1;
+  }
+
+  .toolbar-left {
+    min-width: 0;
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .toolbar-left select,
+  .toolbar-left input[type="search"] {
+    max-width: none;
+    flex: 1 1 140px;
   }
 
   .form-row-2 {
@@ -57,6 +103,71 @@
 
   .lightbox-stage {
     padding: 8px 12px;
+  }
+
+  /* PWA 全螢幕安全區留白（避開手機底部手勢條） */
+  body {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* 手機版保養紀錄：由 8 欄寬表轉為直向工單卡片，免左右橫捲 */
+  .data-table thead {
+    display: none;
+  }
+
+  .data-table,
+  .data-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .data-table tr.record-main-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .data-table tr.record-main-row td {
+    display: block;
+    padding: 0;
+    border: none;
+  }
+
+  /* 欄位 1（日期）與欄位 2（里程）並排於卡片頂部 */
+  .data-table tr.record-main-row td:nth-child(1) {
+    grid-column: 1 / 2;
+    font-weight: 700;
+  }
+
+  .data-table tr.record-main-row td:nth-child(2) {
+    grid-column: 2 / 3;
+    text-align: right;
+  }
+
+  /* 其餘欄位全寬顯示，並以 data-label 標示欄位名稱 */
+  .data-table tr.record-main-row td:nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+
+  .data-table tr.record-main-row td:nth-child(4)::before,
+  .data-table tr.record-main-row td:nth-child(5)::before,
+  .data-table tr.record-main-row td:nth-child(7)::before {
+    content: attr(data-label) "：";
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+
+  .data-table tr.record-main-row td.notes-cell:empty {
+    display: none;
+  }
+
+  .data-table tr.rec-detail-row,
+  .data-table tr.rec-detail-row td {
+    display: block;
+    width: 100%;
   }
 }
 

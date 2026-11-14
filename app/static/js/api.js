@@ -2,23 +2,47 @@
  * API 封裝模組：負責與後端 Flask REST API 通訊
  */
 
+import { enqueueMutation, newClientUuid } from "./offlineStore.js";
+
 // 單一請求逾時（含大照片上傳與 AI 啟動），避免斷線時 fetch 永遠 pending
 const REQUEST_TIMEOUT_MS = 60000;
+// 可離線暫存的寫入操作逾時（筆電關機時不必苦等 60 秒即可轉存手機）
+const OFFLINE_CAPABLE_TIMEOUT_MS = 6000;
+
+// 連線狀態事件：讓 UI 顯示「離線檢視模式」（資料來自 Service Worker 快取）
+function emitConnectivity(offline, cachedAt = null) {
+  window.dispatchEvent(new CustomEvent("garage:connectivity", { detail: { offline, cachedAt } }));
+}
 
 async function requestJson(url, options = {}) {
+  const timeoutMs = options.timeoutMs || REQUEST_TIMEOUT_MS;
+  const fetchOptions = { ...options };
+  delete fetchOptions.timeoutMs;
+
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let res;
   try {
-    res = await fetch(url, { ...options, signal: ctrl.signal });
+    res = await fetch(url, { ...fetchOptions, signal: ctrl.signal });
   } catch (err) {
-    // fetch 本身的網路層錯誤（斷線 / 主機關機 / 逾時），轉為清楚的中文提示
-    if (err && err.name === "AbortError") {
-      throw new Error("請求逾時，請確認車庫主機連線是否正常");
-    }
-    throw new Error("網路連線中斷，請確認 Wi-Fi 是否連在區網、車庫主機是否啟動");
+    emitConnectivity(true);
+    // fetch 本身的網路層錯誤（斷線 / 主機關機 / 逾時），轉為清楚的中文提示並標記 isNetworkError
+    const netErr = new Error(
+      err && err.name === "AbortError"
+        ? "請求逾時，請確認車庫主機連線是否正常"
+        : "網路連線中斷，請確認 Wi-Fi 是否連在區網、車庫主機是否啟動"
+    );
+    netErr.isNetworkError = true;
+    throw netErr;
   } finally {
     clearTimeout(timer);
+  }
+  if (res.headers.get("X-SW-From-Cache") === "1") {
+    emitConnectivity(true, res.headers.get("X-SW-Cached-At"));
+  } else if (res.headers.get("X-SW-Offline") === "1") {
+    emitConnectivity(true);
+  } else {
+    emitConnectivity(false);
   }
   let data = {};
   try {
@@ -27,12 +51,27 @@ async function requestJson(url, options = {}) {
     // ignore non-json
   }
   if (!res.ok) {
-    throw new Error(data.error || `請求失敗 (${res.status})`);
+    const httpErr = new Error(data.error || `請求失敗 (${res.status})`);
+    httpErr.status = res.status;
+    throw httpErr;
   }
   return data;
 }
 
 export const api = {
+  async checkHealth(timeoutMs = 2500) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch("/api/health", { cache: "no-store", signal: ctrl.signal });
+      return res.ok;
+    } catch (_) {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+
   getBootstrap() {
     return requestJson("/api/bootstrap");
   },
@@ -63,19 +102,70 @@ export const api = {
     });
   },
 
-  updateVehicleOdometer(vehicleId, odometer) {
-    return requestJson(`/api/vehicles/${vehicleId}/odometer`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ odometer }),
-    });
+  async updateVehicleOdometer(vehicleId, odometer) {
+    const clientUuid = newClientUuid();
+    const isKnownOffline = document.body.classList.contains("is-offline") || navigator.onLine === false;
+    try {
+      return await requestJson(`/api/vehicles/${vehicleId}/odometer`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ odometer }),
+        timeoutMs: isKnownOffline ? 2000 : OFFLINE_CAPABLE_TIMEOUT_MS,
+      });
+    } catch (err) {
+      if (!err.isNetworkError) throw err;
+      await enqueueMutation({
+        client_uuid: clientUuid,
+        type: "update_odometer",
+        vehicle_id: vehicleId,
+        payload: { odometer: Number(odometer) || 0 },
+      });
+      return {
+        queued: true,
+        message: "主機未連線，里程更新已暫存於手機（筆電開機後自動上傳）",
+      };
+    }
   },
 
-  createRecord(vehicleId, formData) {
-    return requestJson(`/api/vehicles/${vehicleId}/records`, {
-      method: "POST",
-      body: formData,
-    });
+  async createRecord(vehicleId, formData) {
+    const clientUuid = formData.get("client_uuid") || newClientUuid();
+    formData.set("client_uuid", clientUuid);
+    const files = formData.getAll("photos").filter((f) => f && f.size > 0);
+    const isKnownOffline = document.body.classList.contains("is-offline") || navigator.onLine === false;
+    const timeoutMs = isKnownOffline ? 2000 : files.length ? 15000 : OFFLINE_CAPABLE_TIMEOUT_MS;
+    try {
+      return await requestJson(`/api/vehicles/${vehicleId}/records`, {
+        method: "POST",
+        body: formData,
+        timeoutMs,
+      });
+    } catch (err) {
+      if (!err.isNetworkError) throw err;
+      let cats = [];
+      try {
+        cats = JSON.parse(formData.get("categories") || "[]");
+      } catch (_) {
+        cats = [];
+      }
+      await enqueueMutation({
+        client_uuid: clientUuid,
+        type: "create_record",
+        vehicle_id: vehicleId,
+        payload: {
+          date: formData.get("date") || "",
+          odometer: Number(formData.get("odometer") || 0),
+          categories: cats,
+          oil_spec: formData.get("oil_spec") || "",
+          cost: Number(formData.get("cost") || 0),
+          notes: formData.get("notes") || "",
+        },
+        files,
+      });
+      return {
+        queued: true,
+        message: "主機未連線，保養紀錄與照片已暫存於手機（筆電開機後自動上傳）",
+      };
+    }
   },
 
   updateRecord(recordId, formData) {
@@ -91,11 +181,41 @@ export const api = {
     });
   },
 
-  createPart(vehicleId, formData) {
-    return requestJson(`/api/vehicles/${vehicleId}/parts`, {
-      method: "POST",
-      body: formData,
-    });
+  async createPart(vehicleId, formData) {
+    const clientUuid = formData.get("client_uuid") || newClientUuid();
+    formData.set("client_uuid", clientUuid);
+    const files = formData.getAll("photos").filter((f) => f && f.size > 0);
+    const isKnownOffline = document.body.classList.contains("is-offline") || navigator.onLine === false;
+    const timeoutMs = isKnownOffline ? 2000 : files.length ? 15000 : OFFLINE_CAPABLE_TIMEOUT_MS;
+    try {
+      return await requestJson(`/api/vehicles/${vehicleId}/parts`, {
+        method: "POST",
+        body: formData,
+        timeoutMs,
+      });
+    } catch (err) {
+      if (!err.isNetworkError) throw err;
+      await enqueueMutation({
+        client_uuid: clientUuid,
+        type: "create_part",
+        vehicle_id: vehicleId,
+        payload: {
+          name: formData.get("name") || "",
+          part_number: formData.get("part_number") || "",
+          category: formData.get("category") || "",
+          reference_price: Number(formData.get("reference_price") || 0),
+          spec: formData.get("spec") || "",
+          notes: formData.get("notes") || "",
+          stock_qty: Number(formData.get("stock_qty") || 0),
+          reorder_point: Number(formData.get("reorder_point") || 0),
+        },
+        files,
+      });
+      return {
+        queued: true,
+        message: "主機未連線，新零件已暫存於手機（筆電開機後自動上傳）",
+      };
+    }
   },
 
   updatePart(partId, formData) {
@@ -117,6 +237,96 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ stock_qty: stockQty }),
     });
+  },
+
+  async adjustPartStock(partId, delta, meta = {}) {
+    const clientUuid = newClientUuid();
+    const isKnownOffline = document.body.classList.contains("is-offline") || navigator.onLine === false;
+    try {
+      return await requestJson(`/api/parts/${partId}/stock`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ delta, client_uuid: clientUuid }),
+        timeoutMs: isKnownOffline ? 2000 : OFFLINE_CAPABLE_TIMEOUT_MS,
+      });
+    } catch (err) {
+      if (!err.isNetworkError) throw err;
+      await enqueueMutation({
+        client_uuid: clientUuid,
+        type: "adjust_stock",
+        vehicle_id: meta.vehicleId,
+        payload: {
+          part_id: partId,
+          delta: Number(delta) || 0,
+          part_name: meta.partName || "",
+        },
+      });
+      return {
+        queued: true,
+        message: "主機未連線，庫存調整已暫存於手機（筆電開機後自動上傳）",
+      };
+    }
+  },
+
+  async syncSingleOutboxItem(item) {
+    const { client_uuid, type, vehicle_id, payload = {}, photos = [] } = item;
+    if (type === "create_record") {
+      const fd = new FormData();
+      fd.append("client_uuid", client_uuid);
+      fd.append("vehicle_id", String(vehicle_id));
+      fd.append("date", payload.date || "");
+      fd.append("odometer", String(payload.odometer || 0));
+      fd.append("categories", JSON.stringify(payload.categories || []));
+      fd.append("oil_spec", payload.oil_spec || "");
+      fd.append("cost", String(payload.cost || 0));
+      fd.append("notes", payload.notes || "");
+      for (const ph of photos) {
+        if (ph && ph.blob) {
+          fd.append("photos", ph.blob, ph.name || "photo.jpg");
+        }
+      }
+      return requestJson(`/api/vehicles/${vehicle_id}/records`, {
+        method: "POST",
+        body: fd,
+      });
+    }
+    if (type === "create_part") {
+      const fd = new FormData();
+      fd.append("client_uuid", client_uuid);
+      fd.append("vehicle_id", String(vehicle_id));
+      fd.append("name", payload.name || "");
+      fd.append("part_number", payload.part_number || "");
+      fd.append("category", payload.category || "");
+      fd.append("reference_price", String(payload.reference_price || 0));
+      fd.append("spec", payload.spec || "");
+      fd.append("notes", payload.notes || "");
+      fd.append("stock_qty", String(payload.stock_qty || 0));
+      fd.append("reorder_point", String(payload.reorder_point || 0));
+      for (const ph of photos) {
+        if (ph && ph.blob) {
+          fd.append("photos", ph.blob, ph.name || "photo.jpg");
+        }
+      }
+      return requestJson(`/api/vehicles/${vehicle_id}/parts`, {
+        method: "POST",
+        body: fd,
+      });
+    }
+    if (type === "adjust_stock") {
+      return requestJson(`/api/parts/${payload.part_id}/stock`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ delta: payload.delta, client_uuid }),
+      });
+    }
+    if (type === "update_odometer") {
+      return requestJson(`/api/vehicles/${vehicle_id}/odometer`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ odometer: payload.odometer }),
+      });
+    }
+    throw new Error(`未知的待傳類型：${type}`);
   },
 
   createBackup() {

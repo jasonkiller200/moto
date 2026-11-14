@@ -113,6 +113,13 @@ class RecordController:
         if cost < 0:
             raise ValueError("花費金額不能為負數")
 
+        client_uuid = str(data.get("client_uuid") or "").strip()
+        # PWA 離線佇列去重：若同一組 client_uuid 已儲存過，直接回傳既有紀錄（不重複寫照片與資料列）
+        if edit_id is None and client_uuid:
+            existing = RecordModel.get_by_client_uuid(client_uuid)
+            if existing is not None:
+                return existing
+
         stamp = date_str.replace("-", "")
         prefix = f"v{vehicle_id}_{odometer}_{stamp}"
 
@@ -155,6 +162,7 @@ class RecordController:
             "cost": cost,
             "photo_names": final_photos,
             "notes": str(data.get("notes") or "").strip(),
+            "client_uuid": client_uuid,
         }
 
         if edit_id is not None and old is not None:

@@ -3,6 +3,7 @@
  */
 
 import { api } from "../api.js";
+import { removeOutboxItem } from "../offlineStore.js";
 import { state, getActiveVehicle } from "../state.js";
 import { icon } from "../icons.js";
 import { escapeHtml, showToast } from "./toast.js";
@@ -181,19 +182,24 @@ export function renderRecordList() {
     const catBadges = recCats.length
       ? recCats.map((c) => `<span class="badge badge-category" style="margin: 0 4px 2px 0;">${escapeHtml(c)}</span>`).join("")
       : `<span class="text-muted">—</span>`;
+    const pendingBadge = rec._pending
+      ? rec._syncStatus === "failed"
+        ? ` <span class="badge badge-sync-error" title="${escapeHtml(rec._syncError || "同步失敗")}">同步失敗</span>`
+        : ` <span class="badge badge-pending" title="暫存於手機，筆電開機後自動上傳">待上傳</span>`
+      : "";
 
     tr.innerHTML = `
-      <td><span class="rec-row-caret ${expanded ? "open" : ""}" aria-hidden="true">▸</span>${escapeHtml(rec.date)}</td>
-      <td class="odo-cell"><span class="odo-badge">${Number(rec.odometer).toLocaleString()} km</span></td>
-      <td>${catBadges}</td>
-      <td>${escapeHtml(rec.oil_spec || "—")}</td>
-      <td class="cost-cell">$ ${Number(rec.cost || 0).toLocaleString("zh-TW", { maximumFractionDigits: 1 })}</td>
-      <td class="photo-cell">${photoCellHtml}</td>
-      <td class="notes-cell">${escapeHtml(rec.notes || "")}</td>
-      <td class="text-right">
+      <td data-label="日期"><span class="rec-row-caret ${expanded ? "open" : ""}" aria-hidden="true">▸</span>${escapeHtml(rec.date)}${pendingBadge}</td>
+      <td class="odo-cell" data-label="里程數"><span class="odo-badge">${Number(rec.odometer).toLocaleString()} km</span></td>
+      <td data-label="保養項目">${catBadges}</td>
+      <td data-label="油品 / 零件規格">${escapeHtml(rec.oil_spec || "—")}</td>
+      <td class="cost-cell" data-label="花費">$ ${Number(rec.cost || 0).toLocaleString("zh-TW", { maximumFractionDigits: 1 })}</td>
+      <td class="photo-cell" data-label="憑證照片">${photoCellHtml}</td>
+      <td class="notes-cell" data-label="備註">${escapeHtml(rec.notes || "")}</td>
+      <td class="text-right" data-label="操作">
         <div class="row-actions">
-          <button type="button" class="btn btn-sm btn-outline btn-edit-rec" title="編輯此筆紀錄">${icon("pencil", 14)} 編輯</button>
-          <button type="button" class="btn btn-sm btn-danger-outline btn-del-rec" title="刪除此筆紀錄">${icon("trash", 14)}</button>
+          <button type="button" class="btn btn-sm btn-outline btn-edit-rec" ${rec._pending ? "disabled" : ""} title="${rec._pending ? "此筆尚未上傳至主機，若需重填可先移除再新增" : "編輯此筆紀錄"}">${icon("pencil", 14)} 編輯</button>
+          <button type="button" class="btn btn-sm btn-danger-outline btn-del-rec" title="${rec._pending ? "從手機待上傳區移除此筆紀錄" : "刪除此筆紀錄"}">${icon("trash", 14)}</button>
         </div>
       </td>
     `;
@@ -229,8 +235,16 @@ export function renderRecordList() {
       renderRecordList();
     });
 
-    // 綁定刪除按鈕
+    // 綁定刪除按鈕（若為手機尚未上傳的離線紀錄，直接從 outbox 移除）
     tr.querySelector(".btn-del-rec").addEventListener("click", async () => {
+      if (rec._pending && rec.client_uuid) {
+        const ok = window.confirm(`確定要從手機待上傳清單移除「${rec.label}」嗎？`);
+        if (!ok) return;
+        await removeOutboxItem(rec.client_uuid);
+        showToast("已從待上傳清單移除", "success");
+        if (onRecordsChangedCallback) await onRecordsChangedCallback();
+        return;
+      }
       const ok = window.confirm(`確定要刪除「${rec.label}」這筆保養紀錄嗎？\n（關聯的 ${photos.length} 張照片也會一併刪除）`);
       if (!ok) return;
       try {

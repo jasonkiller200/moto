@@ -2,20 +2,28 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>頂級黑手智慧車庫管理系統</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <!-- PWA：可安裝至手機主畫面、離線開啟 -->
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-title" content="黑手車庫" />
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
   <!-- 專業黑手機修工作站與等寬數據字型 (Inter & JetBrains Mono，自架 woff2) -->
   <link rel="stylesheet" href="/static/css/fonts.css" />
   <!-- 模組化樣式表：依 cascade 順序載入（base → layout → components → records → overlays → responsive → ai-assistant → inventory） -->
-  <link rel="stylesheet" href="/static/css/base.css?v=22" />
-  <link rel="stylesheet" href="/static/css/layout.css?v=22" />
-  <link rel="stylesheet" href="/static/css/components.css?v=22" />
-  <link rel="stylesheet" href="/static/css/records.css?v=22" />
-  <link rel="stylesheet" href="/static/css/overlays.css?v=22" />
-  <link rel="stylesheet" href="/static/css/responsive.css?v=22" />
-  <link rel="stylesheet" href="/static/css/ai-assistant.css?v=22" />
-  <link rel="stylesheet" href="/static/css/inventory.css?v=22" />
+  <link rel="stylesheet" href="/static/css/base.css?v=25" />
+  <link rel="stylesheet" href="/static/css/layout.css?v=25" />
+  <link rel="stylesheet" href="/static/css/components.css?v=25" />
+  <link rel="stylesheet" href="/static/css/records.css?v=25" />
+  <link rel="stylesheet" href="/static/css/overlays.css?v=25" />
+  <link rel="stylesheet" href="/static/css/responsive.css?v=25" />
+  <link rel="stylesheet" href="/static/css/ai-assistant.css?v=25" />
+  <link rel="stylesheet" href="/static/css/inventory.css?v=25" />
 </head>
 <body>
   <!-- 頂部導覽列 -->
@@ -29,6 +37,9 @@
         </div>
       </div>
       <div class="topbar-actions">
+        <button type="button" id="btn-install-app" class="btn btn-secondary hidden" title="安裝成手機 / 電腦 App，可離線開啟">
+          <span data-icon="download"></span> 安裝 App
+        </button>
         <button type="button" id="btn-topbar-ai" class="btn btn-ai-glow">
           <span data-icon="bot"></span> AI 維修技師
         </button>
@@ -49,6 +60,12 @@
 
   <!-- 主內容區（100% 全寬度單欄儀表板） -->
   <main class="workspace">
+    <!-- 離線檢視狀態列（車庫主機連不到時顯示快取資料） -->
+    <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="polite">
+      <span class="offline-banner-text" id="offline-banner-text">離線檢視模式</span>
+      <button type="button" id="btn-offline-retry" class="btn btn-sm btn-outline"><span data-icon="refresh"></span> 重新連線</button>
+    </div>
+
     <!-- 開頁載入失敗（區網斷線 / 車庫主機未啟動）提示卡 -->
     <div id="bootstrap-error-card" class="bootstrap-error-card hidden" role="alert">
       <p id="bootstrap-error-msg"><span data-icon="alert"></span> 無法載入車庫資料</p>
@@ -709,7 +726,7 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- 模組化 ES6 JavaScript 入口 -->
-  <script type="module" src="/static/js/main.js?v=23"></script>
+  <script type="module" src="/static/js/main.js?v=24"></script>
   <script type="module">
     // 靜態 HTML 中的 [data-icon] 佔位 → 內嵌 Lucide SVG
     import { icon } from "/static/js/icons.js";

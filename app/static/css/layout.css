@@ -22,10 +22,15 @@
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
 }
 
 .brand-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
   font-size: 1.85rem;
   line-height: 1;
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.8));
@@ -37,6 +42,7 @@
   font-weight: 800;
   letter-spacing: 0.04em;
   color: #f1f5f9;
+  white-space: nowrap;
 }
 
 .brand-subtitle {
@@ -50,6 +56,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .vehicle-tabs-bar {
@@ -144,6 +151,53 @@
 }
 .bootstrap-error-card .btn {
   min-width: 160px;
+}
+
+/* PWA 離線檢視與待傳佇列狀態列 */
+.offline-banner {
+  background: var(--accent-amber-soft);
+  border: 1px solid var(--accent-amber-border);
+  border-radius: var(--radius-md);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.offline-banner-text {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--accent-amber-hover);
+  line-height: 1.45;
+}
+
+/* 新版 Service Worker 更新提示浮動條 */
+.pwa-update-bar {
+  position: fixed;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 300;
+  background: #131a24;
+  border: 1px solid var(--accent-amber-border);
+  border-radius: var(--radius-md);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7);
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+/* 離線時將必須依賴主機即時運算的按鈕降透明度提示 */
+body.is-offline #btn-backup,
+body.is-offline #btn-export-csv,
+body.is-offline #btn-print-history {
+  opacity: 0.5;
 }
 
 .vehicle-hero-bar {

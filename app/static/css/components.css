@@ -22,6 +22,20 @@
   font-family: var(--font-sans);
 }
 
+.badge-pending {
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber-hover);
+  border: 1px solid var(--accent-amber-border);
+  font-family: var(--font-sans);
+}
+
+.badge-sync-error {
+  background: var(--accent-red-soft);
+  color: var(--accent-red-hover);
+  border: 1px solid var(--accent-red-border);
+  font-family: var(--font-sans);
+}
+
 .btn {
   display: inline-flex;
   align-items: center;

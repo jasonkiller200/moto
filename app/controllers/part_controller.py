@@ -36,6 +36,12 @@ class PartController:
         except (TypeError, ValueError):
             return None, "庫存數量 / 補貨門檻格式不正確（需為非負整數）"
 
+        client_uuid = str(data.get("client_uuid") or "").strip()
+        if edit_id is None and client_uuid:
+            existing = PartModel.get_by_client_uuid(client_uuid)
+            if existing is not None:
+                return existing, ""
+
         old = PartModel.get(edit_id) if edit_id is not None else None
         old_photos = list(old.photo_names) if old else []
 
@@ -71,6 +77,7 @@ class PartController:
             "notes": notes,
             "stock_qty": stock_qty,
             "reorder_point": reorder_point,
+            "client_uuid": client_uuid,
         }
 
         if edit_id is not None and old is not None:

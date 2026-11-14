@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Moto Garage Maintenance System - Background Service & Auto-Start Manager (service.ps1)
 
@@ -131,10 +131,17 @@ function Start-MotoWatchdog {
         Write-Host "[OK] Watchdog is already running (PID: $(($existing | ForEach-Object { $_.ProcessId }) -join ', '))." -ForegroundColor Green
         return
     }
-    $null = Start-Process -FilePath "powershell.exe" -ArgumentList @(
-        "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-        "-File", (Join-Path $ProjectDir "service.ps1"), "watch"
-    ) -WindowStyle Hidden
+    try {
+        $null = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+            CommandLine      = $WatchCmd
+            CurrentDirectory = $ProjectDir
+        } -ErrorAction Stop
+    } catch {
+        $null = Start-Process -FilePath "powershell.exe" -ArgumentList @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+            "-File", (Join-Path $ProjectDir "service.ps1"), "watch"
+        ) -WindowStyle Hidden
+    }
     Start-Sleep -Seconds 2
     $wd = Get-WatchdogProcess
     if ($wd) {
@@ -190,7 +197,7 @@ function Install-AutoStart {
     Write-Host "[OK] Registered Windows Auto-Start (with watchdog): HKCU Run -> $RegName" -ForegroundColor Green
     Write-Host "     Command : $WatchCmd" -ForegroundColor Gray
 
-    # 立即啟動 watchdog（它會馬上把服務拉起）
+    Start-MotoService
     Start-MotoWatchdog
 }
 
@@ -254,11 +261,10 @@ switch ($Action) {
     "stop"      { Stop-MotoService }
     "restart"   {
         Stop-MotoService
+        Start-MotoService
         $reg = Get-ItemProperty -Path $RunRegPath -Name $RegName -ErrorAction SilentlyContinue
         if ($null -ne $reg) {
-            Start-MotoWatchdog   # 已註冊自動啟動 → 恢復 watchdog（它會把服務拉起）
-        } else {
-            Start-MotoService
+            Start-MotoWatchdog
         }
     }
     "status"    { Show-Status }

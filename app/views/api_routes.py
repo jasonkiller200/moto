@@ -254,11 +254,22 @@ def download_backup(filename: str):
 
 
 # =============================================================================
-# 零件庫存快調
+# 零件庫存快調（支援直接設值 stock_qty 或離線佇列增減量 delta + client_uuid 去重）
 # =============================================================================
 @api_bp.route("/parts/<int:part_id>/stock", methods=["PUT"])
 def update_part_stock(part_id: int):
     payload = request.get_json(silent=True) or {}
+    if "delta" in payload and payload.get("delta") is not None:
+        try:
+            delta = int(payload.get("delta"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "庫存增減量格式不正確"}), 400
+        client_uuid = str(payload.get("client_uuid") or "").strip()
+        part = PartModel.adjust_stock(part_id, delta, client_uuid=client_uuid)
+        if not part:
+            return jsonify({"error": "找不到該筆零件資料"}), 404
+        return jsonify({"message": f"已更新【{part.name}】庫存：{part.stock_qty} 件", "part": part.to_dict()})
+
     try:
         qty = int(payload.get("stock_qty"))
     except (TypeError, ValueError):
@@ -290,6 +301,7 @@ def create_record(vehicle_id: int):
             "oil_spec": form.get("oil_spec", ""),
             "cost": float(form.get("cost") or 0),
             "notes": form.get("notes", ""),
+            "client_uuid": form.get("client_uuid", ""),
         }
         rec = RecordController.save(vehicle_id=vehicle_id, data=data, photos=photos)
     except ValueError as e:
@@ -374,6 +386,7 @@ def create_part(vehicle_id: int):
         "notes": form.get("notes", ""),
         "stock_qty": form.get("stock_qty") or 0,
         "reorder_point": form.get("reorder_point") or 0,
+        "client_uuid": form.get("client_uuid", ""),
     }
     try:
         part, err = PartController.save(vehicle_id=vehicle_id, data=data, photos=photos)

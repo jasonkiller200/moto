@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS records (
     cost REAL,
     photo_name TEXT,
     notes TEXT,
+    client_uuid TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)
 );
 
@@ -119,10 +120,17 @@ CREATE TABLE IF NOT EXISTS parts (
     notes TEXT NOT NULL DEFAULT '',
     stock_qty INTEGER NOT NULL DEFAULT 0,
     reorder_point INTEGER NOT NULL DEFAULT 0,
+    client_uuid TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_parts_vehicle ON parts (vehicle_id, category);
+
+-- PWA 離線同步去重表：記錄已執行的庫存增減等冪等操作編號
+CREATE TABLE IF NOT EXISTS sync_mutations (
+    client_uuid TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -325,6 +333,22 @@ def _migrate(conn) -> None:
     # 故於遷移結束後補建，避免 dashboard 全表掃描。
     conn.execute("CREATE INDEX IF NOT EXISTS idx_records_vehicle ON records (vehicle_id, odometer)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_parts_vehicle ON parts (vehicle_id, category)")
+
+    # PWA 離線同步去重欄位（client_uuid）：確保斷線重傳不會產生重複保養紀錄或重複零件
+    rcols = {r[1] for r in conn.execute("PRAGMA table_info(records)")}
+    if "client_uuid" not in rcols:
+        conn.execute("ALTER TABLE records ADD COLUMN client_uuid TEXT NOT NULL DEFAULT ''")
+    pcols_now = {r[1] for r in conn.execute("PRAGMA table_info(parts)")}
+    if "client_uuid" not in pcols_now:
+        conn.execute("ALTER TABLE parts ADD COLUMN client_uuid TEXT NOT NULL DEFAULT ''")
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_records_client_uuid "
+        "ON records (client_uuid) WHERE client_uuid != ''"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_parts_client_uuid "
+        "ON parts (client_uuid) WHERE client_uuid != ''"
+    )
 
 
 

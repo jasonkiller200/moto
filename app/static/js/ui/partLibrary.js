@@ -3,6 +3,7 @@
  */
 
 import { api } from "../api.js";
+import { removeOutboxItem } from "../offlineStore.js";
 import { state, getActiveVehicle } from "../state.js";
 import { icon } from "../icons.js";
 import { escapeHtml, showToast } from "./toast.js";
@@ -149,13 +150,19 @@ export function renderPartLibrary() {
       : "";
 
     const lowStock = part.reorder_point > 0 && part.stock_qty <= part.reorder_point;
+    const pendingTag = part._pending
+      ? `<span class="badge badge-pending" style="margin-top:4px;" title="暫存於手機，筆電開機後自動上傳">待上傳</span>`
+      : part._pendingStock
+        ? `<span class="badge badge-pending" style="margin-top:4px;" title="庫存調整已暫存於手機，筆電開機後自動上傳">庫存待上傳</span>`
+        : "";
+    const stockDisabled = part._saving || part._pending ? "disabled" : "";
     const stockHtml = `
       <div class="part-stock-row">
         <span class="part-stock-label">${icon("package", 14)} 庫存</span>
         <div class="part-stock-adj">
-          <button type="button" class="stock-adj-btn btn-stock-dec" ${part._saving ? "disabled" : ""} title="用掉一件（庫存 −1）">−</button>
+          <button type="button" class="stock-adj-btn btn-stock-dec" ${stockDisabled} title="用掉一件（庫存 −1）">−</button>
           <span class="part-stock-qty">${Number(part.stock_qty || 0).toLocaleString()} 件</span>
-          <button type="button" class="stock-adj-btn btn-stock-inc" ${part._saving ? "disabled" : ""} title="進貨一件（庫存 +1）">＋</button>
+          <button type="button" class="stock-adj-btn btn-stock-inc" ${stockDisabled} title="進貨一件（庫存 +1）">＋</button>
         </div>
         ${
           lowStock
@@ -174,6 +181,7 @@ export function renderPartLibrary() {
           <div>
             <h4 class="part-card-title">${escapeHtml(part.name)}</h4>
             ${part.category ? `<span class="badge badge-category" style="margin-top:4px;">${escapeHtml(part.category)}</span>` : ""}
+            ${pendingTag}
           </div>
           <span class="part-price-tag">${part.reference_price > 0 ? `$ ${Number(part.reference_price).toLocaleString()}` : "未定價"}</span>
         </div>
@@ -187,7 +195,7 @@ export function renderPartLibrary() {
           ${icon("plus", 14)} 帶入保養表單
         </button>
         <div class="row-actions">
-          <button type="button" class="btn btn-sm btn-outline btn-edit-part">${icon("pencil", 14)} 編輯</button>
+          <button type="button" class="btn btn-sm btn-outline btn-edit-part" ${part._pending ? "disabled" : ""}>${icon("pencil", 14)} 編輯</button>
           <button type="button" class="btn btn-sm btn-danger-outline btn-del-part">${icon("trash", 14)}</button>
         </div>
       </div>
@@ -228,8 +236,16 @@ export function renderPartLibrary() {
       openPartModal(part);
     });
 
-    // 刪除零件
+    // 刪除零件（若為手機尚未上傳的新零件，直接從 outbox 移除）
     card.querySelector(".btn-del-part").addEventListener("click", async () => {
+      if (part._pending && part.client_uuid) {
+        const ok = window.confirm(`確定要從手機待上傳清單移除零件「${part.name}」嗎？`);
+        if (!ok) return;
+        await removeOutboxItem(part.client_uuid);
+        showToast("已從待上傳清單移除", "success");
+        if (onPartsChangedCallback) await onPartsChangedCallback();
+        return;
+      }
       const ok = window.confirm(`確定要刪除常用零件「${part.name}」嗎？\n（關聯的零件照片也會一併移除）`);
       if (!ok) return;
       try {
@@ -247,22 +263,31 @@ export function renderPartLibrary() {
   });
 }
 
-// 庫存 ±1 快調：呼叫後端直接更新，就地改 state 並重繪卡片（不整車重新載入）
+// 庫存 ±1 快調：以增減量（delta）呼叫後端（離線時自動排入手機待傳佇列）
 async function adjustPartStock(part, delta) {
-  // per-part in-flight 旗標：重繪卡片後按鈕會重建，舊的 disabled 節點失效，
-  // 改用存在 state 物件上的 _saving 旗標防連點，並讓重繪後的按鈕同步 disabled
-  if (part._saving) return;
+  if (part._saving || part._pending) return;
   const next = (Number(part.stock_qty) || 0) + delta;
   if (next < 0) return;
   part._saving = true;
   renderPartLibrary();
   try {
-    const res = await api.setPartStock(part.id, next);
-    const updated = res.part || { ...part, stock_qty: next };
+    const res = await api.adjustPartStock(part.id, delta, {
+      vehicleId: part.vehicle_id,
+      partName: part.name,
+    });
+    const updated = res.part || {
+      ...part,
+      stock_qty: next,
+      low_stock: part.reorder_point > 0 && next <= part.reorder_point,
+      _pendingStock: Boolean(res.queued || part._pendingStock),
+    };
     updated._saving = false;
     const idx = state.parts.findIndex((p) => p.id === part.id);
     if (idx !== -1) state.parts[idx] = updated;
     renderPartLibrary();
+    if (res.queued) {
+      showToast(res.message, "success");
+    }
     const lowNow = updated.reorder_point > 0 && updated.stock_qty <= updated.reorder_point;
     if (lowNow && (Number(part.stock_qty) || 0) > (Number(part.reorder_point) || 0)) {
       showToast(`「${part.name}」庫存已達補貨門檻（剩 ${updated.stock_qty} 件）`, "error");

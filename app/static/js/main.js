@@ -17,6 +17,8 @@ import { initRecordList, syncRecordFilterOptions, renderRecordList } from "./ui/
 import { initPartLibrary, openPartModal, syncPartFilterOptions, renderPartLibrary } from "./ui/partLibrary.js";
 import { initVehicleModal, openVehicleModal } from "./ui/vehicleModal.js";
 import { initAiAssistant, syncAiAssistantVehicleHeader } from "./ui/aiAssistant.js";
+import { initPwa, consumeLaunchAction } from "./ui/pwa.js";
+import { applyOutboxOverlay } from "./offlineStore.js";
 
 function renderVehicleTabs() {
   const nav = document.getElementById("vehicle-tabs");
@@ -89,8 +91,11 @@ function renderVehicleHeroBar() {
   if (metaRowEl) {
     const items = [];
     const odo = Number(vehicle.current_odometer || 0);
+    const odoPendingBadge = vehicle._pendingOdo
+      ? ` <span class="badge badge-pending" title="此里程更新已暫存於手機，筆電開機後自動上傳">待上傳</span>`
+      : "";
     items.push(
-      `<span class="hero-meta-item">${icon("gauge", 14)} 目前里程：<strong>${odo.toLocaleString()} km</strong> <button type="button" class="btn btn-sm btn-outline" id="btn-update-odo">更新</button></span>`
+      `<span class="hero-meta-item">${icon("gauge", 14)} 目前里程：<strong>${odo.toLocaleString()} km</strong>${odoPendingBadge} <button type="button" class="btn btn-sm btn-outline" id="btn-update-odo">更新</button></span>`
     );
     if (vehicle.default_spec) {
       items.push(`<span class="hero-meta-item">${icon("droplet", 14)} 預設規格：<strong>${escapeHtml(vehicle.default_spec)}</strong></span>`);
@@ -257,7 +262,8 @@ async function loadActiveVehicleDashboard(resetFormValues = true) {
   const vid = state.activeVehicleId;
   const mySeq = ++dashboardSeq;
   try {
-    const data = await api.getVehicleDashboard(vid);
+    const rawData = await api.getVehicleDashboard(vid);
+    const data = await applyOutboxOverlay(vid, rawData);
     if (isStaleDashboardRequest(mySeq, vid)) return; // 過期回應，直接丟棄
     state.records = data.records || [];
     state.parts = data.parts || [];
@@ -314,6 +320,18 @@ async function refreshBootstrapAndSelect(preferredVehicleId = null) {
 
 async function initApp() {
   initLightbox();
+
+  // PWA：SW 註冊、安裝按鈕、離線狀態列；重新連上主機時重抓最新資料
+  initPwa({
+    onReconnect: async () => {
+      document.getElementById("bootstrap-error-card")?.classList.add("hidden");
+      try {
+        await refreshBootstrapAndSelect(state.activeVehicleId);
+      } catch (err) {
+        showBootstrapError(err);
+      }
+    },
+  });
 
   initRecordForm({
     onRecordSaved: async (reloadFromApi = true) => {
@@ -425,6 +443,14 @@ async function initApp() {
     await refreshBootstrapAndSelect();
   } catch (err) {
     showBootstrapError(err);
+  }
+
+  // 主畫面長按捷徑（manifest shortcuts）
+  const launchAction = consumeLaunchAction();
+  if (launchAction === "add_record" && state.activeVehicleId) {
+    openRecordModal(null);
+  } else if (launchAction === "open_ai") {
+    document.getElementById("btn-topbar-ai")?.click();
   }
 }
 

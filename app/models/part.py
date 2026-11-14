@@ -1,5 +1,6 @@
 """車輛常用原廠零件庫模型：實體 + CRUD（支援零件照片與庫存數量）。"""
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from .database import db, parse_photo_list, dump_photo_list
 
@@ -17,6 +18,7 @@ class Part:
     notes: str = ""
     stock_qty: int = 0
     reorder_point: int = 0
+    client_uuid: str = ""
 
     @property
     def low_stock(self) -> bool:
@@ -38,6 +40,7 @@ class Part:
             "stock_qty": self.stock_qty,
             "reorder_point": self.reorder_point,
             "low_stock": self.low_stock,
+            "client_uuid": self.client_uuid,
         }
 
 
@@ -55,6 +58,7 @@ def _to_part(row) -> Part:
         notes=row["notes"] or "",
         stock_qty=int(row["stock_qty"]) if "stock_qty" in keys else 0,
         reorder_point=int(row["reorder_point"]) if "reorder_point" in keys else 0,
+        client_uuid=(row["client_uuid"] or "") if "client_uuid" in keys else "",
     )
 
 
@@ -63,6 +67,15 @@ class PartModel:
     def get(part_id: int) -> Part | None:
         with db() as conn:
             row = conn.execute("SELECT * FROM parts WHERE id=?", (part_id,)).fetchone()
+        return _to_part(row) if row else None
+
+    @staticmethod
+    def get_by_client_uuid(client_uuid: str) -> Part | None:
+        token = str(client_uuid or "").strip()
+        if not token:
+            return None
+        with db() as conn:
+            row = conn.execute("SELECT * FROM parts WHERE client_uuid=?", (token,)).fetchone()
         return _to_part(row) if row else None
 
     @staticmethod
@@ -77,11 +90,12 @@ class PartModel:
     @staticmethod
     def create(fields: dict) -> int:
         photo_col = dump_photo_list(fields.get("photo_names", []))
+        client_uuid = str(fields.get("client_uuid") or "").strip()
         with db() as conn:
             cur = conn.execute(
                 "INSERT INTO parts "
-                "(vehicle_id, name, part_number, category, spec, reference_price, photo_name, notes, stock_qty, reorder_point) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "(vehicle_id, name, part_number, category, spec, reference_price, photo_name, notes, stock_qty, reorder_point, client_uuid) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     fields["vehicle_id"],
                     fields["name"].strip(),
@@ -93,6 +107,7 @@ class PartModel:
                     fields.get("notes", "").strip(),
                     max(0, int(fields.get("stock_qty") or 0)),
                     max(0, int(fields.get("reorder_point") or 0)),
+                    client_uuid,
                 ),
             )
             return cur.lastrowid
@@ -126,6 +141,28 @@ class PartModel:
             cur = conn.execute("UPDATE parts SET stock_qty=? WHERE id=?", (max(0, int(qty)), part_id))
             if cur.rowcount == 0:
                 return None
+        return PartModel.get(part_id)
+
+    @staticmethod
+    def adjust_stock(part_id: int, delta: int, client_uuid: str = "") -> Part | None:
+        """以增減量更新零件庫存（支援離線佇列去重 client_uuid）。最低歸零，找不到回 None。"""
+        token = str(client_uuid or "").strip()
+        with db() as conn:
+            row = conn.execute("SELECT * FROM parts WHERE id=?", (part_id,)).fetchone()
+            if not row:
+                return None
+            if token:
+                seen = conn.execute(
+                    "SELECT 1 FROM sync_mutations WHERE client_uuid=?", (token,)
+                ).fetchone()
+                if seen:
+                    return _to_part(row)
+                conn.execute(
+                    "INSERT INTO sync_mutations (client_uuid, created_at) VALUES (?,?)",
+                    (token, datetime.now().isoformat(timespec="seconds")),
+                )
+            new_qty = max(0, int(row["stock_qty"] or 0) + int(delta))
+            conn.execute("UPDATE parts SET stock_qty=? WHERE id=?", (new_qty, part_id))
         return PartModel.get(part_id)
 
     @staticmethod
