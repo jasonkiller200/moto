@@ -5,21 +5,11 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 import socket
-import subprocess
 import sys
 
-# 在 Windows 背景服務 (pythonw.exe) 下，強制所有 subprocess.Popen 預設帶入 CREATE_NO_WINDOW，
-# 徹底防止 google-antigravity SDK (localharness.exe) 或 agy.exe 每次問答時彈出黑色 cmd 視窗。
-if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
-    _orig_popen_init = subprocess.Popen.__init__
-
-    def _silent_popen_init(self, *args, **kwargs):
-        kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
-        _orig_popen_init(self, *args, **kwargs)
-
-    subprocess.Popen.__init__ = _silent_popen_init
-
-
+# Windows 背景服務 (pythonw.exe) 下「所有 subprocess.Popen 預設帶 CREATE_NO_WINDOW」的
+# patch 統一放在 app/controllers/ai_controller.py（含 _no_window_patched 防重複標記）；
+# 此處不再 patch，避免 import app 之前先包一層、導致 ai_controller 再包一層（雙重 wrap）。
 from app import create_app
 from config import BASE_DIR
 
@@ -75,4 +65,10 @@ if __name__ == "__main__":
     except Exception:
         pass
 
-    app.run(host=host, port=port, debug=debug, threaded=True)
+    if debug:
+        # 除錯模式：Flask 開發伺服器（含 reloader，僅供開發，不建議長期運行）
+        app.run(host=host, port=port, debug=debug, threaded=True)
+    else:
+        # 生產模式：waitress 多執行緒 WSGI 伺服器（Flask dev server 不適合長期生產運行）
+        from waitress import serve
+        serve(app, host=host, port=port, threads=8)
