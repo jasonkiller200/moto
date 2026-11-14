@@ -136,9 +136,9 @@ export function renderPartLibrary() {
       <div class="part-stock-row">
         <span class="part-stock-label">${icon("package", 14)} 庫存</span>
         <div class="part-stock-adj">
-          <button type="button" class="stock-adj-btn btn-stock-dec" title="用掉一件（庫存 −1）">−</button>
+          <button type="button" class="stock-adj-btn btn-stock-dec" ${part._saving ? "disabled" : ""} title="用掉一件（庫存 −1）">−</button>
           <span class="part-stock-qty">${Number(part.stock_qty || 0).toLocaleString()} 件</span>
-          <button type="button" class="stock-adj-btn btn-stock-inc" title="進貨一件（庫存 +1）">＋</button>
+          <button type="button" class="stock-adj-btn btn-stock-inc" ${part._saving ? "disabled" : ""} title="進貨一件（庫存 +1）">＋</button>
         </div>
         ${
           lowStock
@@ -232,13 +232,17 @@ export function renderPartLibrary() {
 
 // 庫存 ±1 快調：呼叫後端直接更新，就地改 state 並重繪卡片（不整車重新載入）
 async function adjustPartStock(part, delta) {
+  // per-part in-flight 旗標：重繪卡片後按鈕會重建，舊的 disabled 節點失效，
+  // 改用存在 state 物件上的 _saving 旗標防連點，並讓重繪後的按鈕同步 disabled
+  if (part._saving) return;
   const next = (Number(part.stock_qty) || 0) + delta;
   if (next < 0) return;
-  const btns = document.querySelectorAll(".btn-stock-inc, .btn-stock-dec");
-  btns.forEach((b) => (b.disabled = true));
+  part._saving = true;
+  renderPartLibrary();
   try {
     const res = await api.setPartStock(part.id, next);
     const updated = res.part || { ...part, stock_qty: next };
+    updated._saving = false;
     const idx = state.parts.findIndex((p) => p.id === part.id);
     if (idx !== -1) state.parts[idx] = updated;
     renderPartLibrary();
@@ -248,8 +252,8 @@ async function adjustPartStock(part, delta) {
     }
   } catch (err) {
     showToast(err.message || "庫存更新失敗", "error");
-  } finally {
-    btns.forEach((b) => (b.disabled = false));
+    part._saving = false;
+    renderPartLibrary();
   }
 }
 
