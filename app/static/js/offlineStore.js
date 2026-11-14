@@ -110,8 +110,31 @@ export async function enqueueMutation({ client_uuid, type, vehicle_id, payload, 
       photos.push(await compressPhotoBlob(f));
     }
   }
+  const db = await openOfflineDb();
+  let finalUuid = client_uuid || newClientUuid();
+
+  // 若針對同一筆既有紀錄 / 零件重複離線編輯，直接覆寫佇列中的同一筆修改項目
+  if (type === "update_record" || type === "update_part" || type === "update_odometer") {
+    const existing = await new Promise((resolve) => {
+      const tx = db.transaction(STORE_OUTBOX, "readonly");
+      const req = tx.objectStore(STORE_OUTBOX).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => resolve([]);
+    });
+    const match = existing.find((it) => {
+      if (it.type !== type) return false;
+      if (type === "update_record") return Number(it.payload?.record_id) === Number(payload?.record_id);
+      if (type === "update_part") return Number(it.payload?.part_id) === Number(payload?.part_id);
+      if (type === "update_odometer") return Number(it.vehicle_id) === Number(vehicle_id);
+      return false;
+    });
+    if (match) {
+      finalUuid = match.client_uuid;
+    }
+  }
+
   const item = {
-    client_uuid: client_uuid || newClientUuid(),
+    client_uuid: finalUuid,
     type,
     vehicle_id: Number(vehicle_id),
     payload: payload || {},
@@ -120,7 +143,6 @@ export async function enqueueMutation({ client_uuid, type, vehicle_id, payload, 
     status: "pending",
     error: "",
   };
-  const db = await openOfflineDb();
   await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_OUTBOX, "readwrite");
     tx.objectStore(STORE_OUTBOX).put(item);
@@ -130,6 +152,54 @@ export async function enqueueMutation({ client_uuid, type, vehicle_id, payload, 
   db.close();
   notifyOutboxChanged();
   return item;
+}
+
+/**
+ * 直接更新手機待上傳佇列中的既有項目（例如離線新增後又點「編輯」修改內容或照片）
+ */
+export async function updateOutboxItem(client_uuid, { vehicle_id, payload, files = null, stockDelta = null }) {
+  let compressedPhotos = null;
+  if (Array.isArray(files)) {
+    compressedPhotos = [];
+    for (const f of files) {
+      if (f) {
+        compressedPhotos.push(await compressPhotoBlob(f));
+      }
+    }
+  }
+
+  const db = await openOfflineDb();
+  const updated = await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_OUTBOX, "readwrite");
+    const store = tx.objectStore(STORE_OUTBOX);
+    const getReq = store.get(client_uuid);
+    let resultItem = null;
+    getReq.onsuccess = () => {
+      const existing = getReq.result;
+      if (!existing) return;
+      if (vehicle_id !== undefined && vehicle_id !== null) {
+        existing.vehicle_id = Number(vehicle_id);
+      }
+      if (payload) {
+        existing.payload = { ...(existing.payload || {}), ...payload };
+      }
+      if (stockDelta !== null && existing.payload) {
+        existing.payload.stock_qty = Math.max(0, (Number(existing.payload.stock_qty) || 0) + Number(stockDelta));
+      }
+      if (compressedPhotos !== null) {
+        existing.photos = compressedPhotos;
+      }
+      existing.status = "pending";
+      existing.error = "";
+      store.put(existing);
+      resultItem = existing;
+    };
+    tx.oncomplete = () => resolve(resultItem);
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+  notifyOutboxChanged();
+  return updated;
 }
 
 export async function listOutbox() {
@@ -245,14 +315,44 @@ export async function applyOutboxOverlay(vehicleId, data) {
         categories: cats,
         oil_spec: p.oil_spec || "",
         cost,
-        photo_names: (it.photos || []).map((ph) => ph.name),
+        photo_names: [],
         photo_urls: photoUrls,
+        _offlinePhotos: it.photos || [],
         notes: p.notes || "",
         label: `${p.date || ""}｜${cats.join("、") || "未分類"}｜${odo} km`,
         _pending: true,
         _syncStatus: it.status,
         _syncError: it.error || "",
       });
+    } else if (it.type === "update_record") {
+      const p = it.payload || {};
+      const target = (data.records || []).find((r) => Number(r.id) === Number(p.record_id));
+      if (target) {
+        const cats = Array.isArray(p.categories) ? p.categories : p.category ? [p.category] : target.categories || [];
+        const odo = Number(p.odometer ?? target.odometer) || 0;
+        const cost = Number(p.cost ?? target.cost) || 0;
+        const keptNames = Array.isArray(p.keep_photos) ? p.keep_photos : target.photo_names || [];
+        const offlineUrls = (it.photos || []).map((ph) => {
+          const u = URL.createObjectURL(ph.blob);
+          activeBlobUrls.push(u);
+          return u;
+        });
+        target.date = p.date || target.date;
+        target.odometer = odo;
+        target.category = cats[0] || "";
+        target.categories = cats;
+        target.oil_spec = p.oil_spec ?? target.oil_spec;
+        target.cost = cost;
+        target.notes = p.notes ?? target.notes;
+        target.photo_names = keptNames;
+        target.photo_urls = [...keptNames.map((n) => `/media/${n}`), ...offlineUrls];
+        target._offlinePhotos = it.photos || [];
+        target.label = `${target.date || ""}｜${cats.join("、") || "未分類"}｜${odo} km`;
+        target._pendingEdit = true;
+        target._editClientUuid = it.client_uuid;
+        target._syncStatus = it.status;
+        target._syncError = it.error || "";
+      }
     } else if (it.type === "create_part") {
       if (existingPartUuids.has(it.client_uuid)) continue;
       const p = it.payload || {};
@@ -272,8 +372,9 @@ export async function applyOutboxOverlay(vehicleId, data) {
         category: p.category || "",
         spec: p.spec || "",
         reference_price: Number(p.reference_price) || 0,
-        photo_names: (it.photos || []).map((ph) => ph.name),
+        photo_names: [],
         photo_urls: photoUrls,
+        _offlinePhotos: it.photos || [],
         notes: p.notes || "",
         stock_qty: stockQty,
         reorder_point: reorderPoint,
@@ -282,6 +383,35 @@ export async function applyOutboxOverlay(vehicleId, data) {
         _syncStatus: it.status,
         _syncError: it.error || "",
       });
+    } else if (it.type === "update_part") {
+      const p = it.payload || {};
+      const target = (data.parts || []).find((pt) => Number(pt.id) === Number(p.part_id));
+      if (target) {
+        const keptNames = Array.isArray(p.keep_photos) ? p.keep_photos : target.photo_names || [];
+        const offlineUrls = (it.photos || []).map((ph) => {
+          const u = URL.createObjectURL(ph.blob);
+          activeBlobUrls.push(u);
+          return u;
+        });
+        const stockQty = Math.max(0, Number(p.stock_qty ?? target.stock_qty) || 0);
+        const reorderPoint = Math.max(0, Number(p.reorder_point ?? target.reorder_point) || 0);
+        target.name = p.name || target.name;
+        target.part_number = p.part_number ?? target.part_number;
+        target.category = p.category ?? target.category;
+        target.spec = p.spec ?? target.spec;
+        target.reference_price = Number(p.reference_price ?? target.reference_price) || 0;
+        target.notes = p.notes ?? target.notes;
+        target.stock_qty = stockQty;
+        target.reorder_point = reorderPoint;
+        target.low_stock = reorderPoint > 0 && stockQty <= reorderPoint;
+        target.photo_names = keptNames;
+        target.photo_urls = [...keptNames.map((n) => `/media/${n}`), ...offlineUrls];
+        target._offlinePhotos = it.photos || [];
+        target._pendingEdit = true;
+        target._editClientUuid = it.client_uuid;
+        target._syncStatus = it.status;
+        target._syncError = it.error || "";
+      }
     } else if (it.type === "adjust_stock") {
       const p = it.payload || {};
       const target = (data.parts || []).find((pt) => Number(pt.id) === Number(p.part_id));

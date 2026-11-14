@@ -259,6 +259,21 @@ function sendOutboxItemFromSw(item) {
     }
     return fetch(`/api/vehicles/${vehicle_id}/records`, { method: "POST", body: fd });
   }
+  if (type === "update_record") {
+    const fd = new FormData();
+    fd.append("vehicle_id", String(vehicle_id));
+    fd.append("date", payload.date || "");
+    fd.append("odometer", String(payload.odometer || 0));
+    fd.append("categories", JSON.stringify(payload.categories || []));
+    fd.append("oil_spec", payload.oil_spec || "");
+    fd.append("cost", String(payload.cost || 0));
+    fd.append("notes", payload.notes || "");
+    fd.append("keep_photos", JSON.stringify(payload.keep_photos || []));
+    for (const ph of photos) {
+      if (ph && ph.blob) fd.append("photos", ph.blob, ph.name || "photo.jpg");
+    }
+    return fetch(`/api/records/${payload.record_id}`, { method: "PUT", body: fd });
+  }
   if (type === "create_part") {
     const fd = new FormData();
     fd.append("client_uuid", client_uuid);
@@ -275,6 +290,23 @@ function sendOutboxItemFromSw(item) {
       if (ph && ph.blob) fd.append("photos", ph.blob, ph.name || "photo.jpg");
     }
     return fetch(`/api/vehicles/${vehicle_id}/parts`, { method: "POST", body: fd });
+  }
+  if (type === "update_part") {
+    const fd = new FormData();
+    fd.append("vehicle_id", String(vehicle_id));
+    fd.append("name", payload.name || "");
+    fd.append("part_number", payload.part_number || "");
+    fd.append("category", payload.category || "");
+    fd.append("reference_price", String(payload.reference_price || 0));
+    fd.append("spec", payload.spec || "");
+    fd.append("notes", payload.notes || "");
+    fd.append("stock_qty", String(payload.stock_qty || 0));
+    fd.append("reorder_point", String(payload.reorder_point || 0));
+    fd.append("keep_photos", JSON.stringify(payload.keep_photos || []));
+    for (const ph of photos) {
+      if (ph && ph.blob) fd.append("photos", ph.blob, ph.name || "photo.jpg");
+    }
+    return fetch(`/api/parts/${payload.part_id}`, { method: "PUT", body: fd });
   }
   if (type === "adjust_stock") {
     return fetch(`/api/parts/${payload.part_id}/stock`, {

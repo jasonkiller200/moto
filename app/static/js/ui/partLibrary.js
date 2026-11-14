@@ -152,10 +152,12 @@ export function renderPartLibrary() {
     const lowStock = part.reorder_point > 0 && part.stock_qty <= part.reorder_point;
     const pendingTag = part._pending
       ? `<span class="badge badge-pending" style="margin-top:4px;" title="暫存於手機，筆電開機後自動上傳">待上傳</span>`
-      : part._pendingStock
-        ? `<span class="badge badge-pending" style="margin-top:4px;" title="庫存調整已暫存於手機，筆電開機後自動上傳">庫存待上傳</span>`
-        : "";
-    const stockDisabled = part._saving || part._pending ? "disabled" : "";
+      : part._pendingEdit
+        ? `<span class="badge badge-pending" style="margin-top:4px;" title="零件修改已暫存於手機，筆電開機後自動上傳">修改待上傳</span>`
+        : part._pendingStock
+          ? `<span class="badge badge-pending" style="margin-top:4px;" title="庫存調整已暫存於手機，筆電開機後自動上傳">庫存待上傳</span>`
+          : "";
+    const stockDisabled = part._saving ? "disabled" : "";
     const stockHtml = `
       <div class="part-stock-row">
         <span class="part-stock-label">${icon("package", 14)} 庫存</span>
@@ -195,7 +197,7 @@ export function renderPartLibrary() {
           ${icon("plus", 14)} 帶入保養表單
         </button>
         <div class="row-actions">
-          <button type="button" class="btn btn-sm btn-outline btn-edit-part" ${part._pending ? "disabled" : ""}>${icon("pencil", 14)} 編輯</button>
+          <button type="button" class="btn btn-sm btn-outline btn-edit-part">${icon("pencil", 14)} 編輯</button>
           <button type="button" class="btn btn-sm btn-danger-outline btn-del-part">${icon("trash", 14)}</button>
         </div>
       </div>
@@ -265,7 +267,7 @@ export function renderPartLibrary() {
 
 // 庫存 ±1 快調：以增減量（delta）呼叫後端（離線時自動排入手機待傳佇列）
 async function adjustPartStock(part, delta) {
-  if (part._saving || part._pending) return;
+  if (part._saving) return;
   const next = (Number(part.stock_qty) || 0) + delta;
   if (next < 0) return;
   part._saving = true;
@@ -306,6 +308,11 @@ export function openPartModal(part = null) {
   state.editingPart = part;
   discardStagedPartFiles();
   keptExistingPartPhotos = part ? [...(part.photo_names || [])] : [];
+  if (part && Array.isArray(part._offlinePhotos) && part._offlinePhotos.length) {
+    stagedPartFiles = part._offlinePhotos
+      .filter((ph) => ph && ph.blob)
+      .map((ph) => new File([ph.blob], ph.name || "photo.jpg", { type: ph.type || "image/jpeg" }));
+  }
 
   document.getElementById("part-modal-title").innerHTML = part
     ? `${icon("pencil", 15)} 編輯原廠零件（${escapeHtml(vehicle.name)}）`

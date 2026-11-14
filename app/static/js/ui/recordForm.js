@@ -81,6 +81,11 @@ export function openRecordModal(record = null, prefillPart = null) {
     state.editingRecord = record;
     discardStagedFiles();
     keptExistingPhotos = [...(record.photo_names || [])];
+    if (Array.isArray(record._offlinePhotos) && record._offlinePhotos.length) {
+      stagedFiles = record._offlinePhotos
+        .filter((ph) => ph && ph.blob)
+        .map((ph) => new File([ph.blob], ph.name || "photo.jpg", { type: ph.type || "image/jpeg" }));
+    }
     syncRecordFormForActiveVehicle(false);
   } else {
     state.editingRecord = null;
@@ -336,7 +341,8 @@ function resetFormToVehicleDefaults(vehicle) {
 function populateFormWithRecord(rec) {
   document.getElementById("record-form-title").innerHTML = icon("pencil", 15) + " 編輯保養紀錄";
   document.getElementById("edit-record-banner").classList.remove("hidden");
-  document.getElementById("edit-record-label").textContent = `#${rec.id}｜${rec.label}`;
+  const displayId = String(rec.id).startsWith("pending-") ? "待上傳" : `#${rec.id}`;
+  document.getElementById("edit-record-label").textContent = `${displayId}｜${rec.label}`;
   document.getElementById("btn-save-record").innerHTML = icon("save", 15) + " 儲存編輯修改";
 
   document.getElementById("f-date").value = rec.date;

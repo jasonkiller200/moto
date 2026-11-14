@@ -182,11 +182,14 @@ export function renderRecordList() {
     const catBadges = recCats.length
       ? recCats.map((c) => `<span class="badge badge-category" style="margin: 0 4px 2px 0;">${escapeHtml(c)}</span>`).join("")
       : `<span class="text-muted">—</span>`;
-    const pendingBadge = rec._pending
-      ? rec._syncStatus === "failed"
-        ? ` <span class="badge badge-sync-error" title="${escapeHtml(rec._syncError || "同步失敗")}">同步失敗</span>`
-        : ` <span class="badge badge-pending" title="暫存於手機，筆電開機後自動上傳">待上傳</span>`
-      : "";
+    const pendingBadge =
+      rec._pending || rec._pendingEdit
+        ? rec._syncStatus === "failed"
+          ? ` <span class="badge badge-sync-error" title="${escapeHtml(rec._syncError || "同步失敗")}">同步失敗</span>`
+          : rec._pendingEdit
+            ? ` <span class="badge badge-pending" title="修改已暫存於手機，筆電開機後自動上傳">修改待上傳</span>`
+            : ` <span class="badge badge-pending" title="暫存於手機，筆電開機後自動上傳">待上傳</span>`
+        : "";
 
     tr.innerHTML = `
       <td data-label="日期"><span class="rec-row-caret ${expanded ? "open" : ""}" aria-hidden="true">▸</span>${escapeHtml(rec.date)}${pendingBadge}</td>
@@ -198,7 +201,7 @@ export function renderRecordList() {
       <td class="notes-cell" data-label="備註">${escapeHtml(rec.notes || "")}</td>
       <td class="text-right" data-label="操作">
         <div class="row-actions">
-          <button type="button" class="btn btn-sm btn-outline btn-edit-rec" ${rec._pending ? "disabled" : ""} title="${rec._pending ? "此筆尚未上傳至主機，若需重填可先移除再新增" : "編輯此筆紀錄"}">${icon("pencil", 14)} 編輯</button>
+          <button type="button" class="btn btn-sm btn-outline btn-edit-rec" title="編輯此筆紀錄">${icon("pencil", 14)} 編輯</button>
           <button type="button" class="btn btn-sm btn-danger-outline btn-del-rec" title="${rec._pending ? "從手機待上傳區移除此筆紀錄" : "刪除此筆紀錄"}">${icon("trash", 14)}</button>
         </div>
       </td>
