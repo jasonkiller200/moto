@@ -47,7 +47,10 @@ def serve_media(filename: str):
     return resp
 
 
+# /favicon.svg 為正式位址（內容即 SVG）；/favicon.ico 保留為別名，
+# 兼容瀏覽器未讀取 <link> 時自動請求 /favicon.ico 的預設行為
 @page_bp.route("/favicon.ico")
+@page_bp.route("/favicon.svg")
 def favicon():
     return Response(FAVICON_SVG, mimetype="image/svg+xml")
 

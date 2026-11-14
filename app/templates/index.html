@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>頂級黑手智慧車庫管理系統</title>
-  <link rel="icon" href="/favicon.ico" type="image/svg+xml" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <!-- 專業黑手機修工作站與等寬數據字型 (Inter & JetBrains Mono，自架 woff2) -->
   <link rel="stylesheet" href="/static/css/fonts.css" />
   <!-- 模組化樣式表：依 cascade 順序載入（base → layout → components → records → overlays → responsive → ai-assistant → inventory） -->
@@ -66,7 +66,7 @@
             <span id="hero-vehicle-type-badge" class="badge badge-info"></span>
           </div>
           <div id="hero-vehicle-meta-row" class="vehicle-hero-meta-row">
-            <span id="hero-vehicle-spec" class="vehicle-hero-spec"></span>
+            <span class="vehicle-hero-spec"></span>
           </div>
           <!-- 保養到期提醒 chips（ok / soon / overdue，點擊可篩選該項目紀錄） -->
           <div id="hero-due-chips" class="hero-due-chips hidden" aria-label="保養到期提醒"></div>
@@ -108,14 +108,14 @@
     <!-- 子功能切換 Tabs：保養履歷 vs 常用原廠零件庫 -->
     <div class="subtabs-bar">
       <div class="subtabs">
-        <button type="button" class="subtab-btn active" data-subtab="records" id="tab-btn-records">
+        <button type="button" class="subtab-btn active" data-subtab="records">
           <span data-icon="clipboard"></span> 保養履歷明細
         </button>
-        <button type="button" class="subtab-btn" data-subtab="parts" id="tab-btn-parts">
+        <button type="button" class="subtab-btn" data-subtab="parts">
           <span data-icon="package"></span> 常用原廠零件庫 <span id="subtab-parts-badge" class="tab-pill">0</span>
         </button>
       </div>
-      <div id="subtab-right-actions">
+      <div>
         <button type="button" id="btn-subtab-add-record" class="btn btn-primary btn-sm">
           <span data-icon="plus"></span> 新增保養紀錄
         </button>
