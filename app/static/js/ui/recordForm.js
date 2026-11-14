@@ -5,6 +5,7 @@
 
 import { api } from "../api.js";
 import { state, getActiveVehicle } from "../state.js";
+import { icon } from "../icons.js";
 import { escapeHtml, showToast, todayIsoString } from "./toast.js";
 import { openLightbox } from "./lightbox.js";
 
@@ -194,7 +195,7 @@ function renderCategoryChecklist(selectedCats = []) {
 
   const selSet = new Set((selectedCats || []).filter(Boolean));
   if (!cats.length) {
-    box.innerHTML = `<span class="text-muted">此車尚未設定保養項目清單，可先到右上角「🚗 車輛管理」設定</span>`;
+    box.innerHTML = `<span class="text-muted">此車尚未設定保養項目清單，可先到右上角「車輛管理」設定</span>`;
     return;
   }
   box.innerHTML = cats
@@ -258,7 +259,7 @@ export function applyPartToRecordForm(part) {
     costInput.value = (currentCost + Number(part.reference_price)).toFixed(1).replace(/\.0$/, "");
   }
 
-  showToast(`🔩 已帶入零件【${part.name}】至保養表單`, "success");
+  showToast(`已帶入零件【${part.name}】至保養表單`, "success");
 }
 
 export function syncRecordFormForActiveVehicle(resetValues = true) {
@@ -300,9 +301,9 @@ function resetFormToVehicleDefaults(vehicle) {
   stagedFiles = [];
   keptExistingPhotos = [];
 
-  document.getElementById("record-form-title").textContent = "➕ 新增保養紀錄";
+  document.getElementById("record-form-title").innerHTML = icon("plus", 15) + " 新增保養紀錄";
   document.getElementById("edit-record-banner").classList.add("hidden");
-  document.getElementById("btn-save-record").textContent = "💾 儲存本次保養紀錄";
+  document.getElementById("btn-save-record").innerHTML = icon("save", 15) + " 儲存本次保養紀錄";
 
   document.getElementById("f-date").value = todayIsoString();
   document.getElementById("f-odometer").value = state.stats.latest_odometer || 0;
@@ -318,10 +319,10 @@ function resetFormToVehicleDefaults(vehicle) {
 }
 
 function populateFormWithRecord(rec) {
-  document.getElementById("record-form-title").textContent = "✏️ 編輯保養紀錄";
+  document.getElementById("record-form-title").innerHTML = icon("pencil", 15) + " 編輯保養紀錄";
   document.getElementById("edit-record-banner").classList.remove("hidden");
   document.getElementById("edit-record-label").textContent = `#${rec.id}｜${rec.label}`;
-  document.getElementById("btn-save-record").textContent = "💾 儲存編輯修改";
+  document.getElementById("btn-save-record").innerHTML = icon("save", 15) + " 儲存編輯修改";
 
   document.getElementById("f-date").value = rec.date;
   document.getElementById("f-odometer").value = rec.odometer;

@@ -4,6 +4,7 @@
 
 import { api } from "../api.js";
 import { state, getActiveVehicle } from "../state.js";
+import { icon } from "../icons.js";
 import { escapeHtml, showToast } from "./toast.js";
 import { openLightbox } from "./lightbox.js";
 import { openRecordModal, startEditRecord, cancelEditRecord } from "./recordForm.js";
@@ -154,7 +155,7 @@ export function renderRecordList() {
       const moreBadge =
         photos.length > 3
           ? `<button type="button" class="photo-more-badge" data-photo-idx="3">+${photos.length - 3} 張</button>`
-          : `<span class="badge badge-info" style="cursor:pointer;" data-photo-idx="0">📷 ${photos.length} 張</span>`;
+          : `<span class="badge badge-info" style="cursor:pointer;" data-photo-idx="0">${icon("camera", 14)} ${photos.length} 張</span>`;
       photoCellHtml = `<div class="table-photo-stack">${previewThumbs}${moreBadge}</div>`;
     }
 
@@ -173,8 +174,8 @@ export function renderRecordList() {
       <td class="notes-cell">${escapeHtml(rec.notes || "")}</td>
       <td class="text-right">
         <div class="row-actions">
-          <button type="button" class="btn btn-sm btn-outline btn-edit-rec" title="編輯此筆紀錄">✏️ 編輯</button>
-          <button type="button" class="btn btn-sm btn-danger-outline btn-del-rec" title="刪除此筆紀錄">🗑</button>
+          <button type="button" class="btn btn-sm btn-outline btn-edit-rec" title="編輯此筆紀錄">${icon("pencil", 14)} 編輯</button>
+          <button type="button" class="btn btn-sm btn-danger-outline btn-del-rec" title="刪除此筆紀錄">${icon("trash", 14)}</button>
         </div>
       </td>
     `;
@@ -243,7 +244,7 @@ function buildRecordDetailHtml(rec, recCats, photos) {
   const photoHtml = photos.length
     ? `
       <div class="rec-detail-section">
-        <span class="rec-detail-label">📷 憑證照片（共 ${photos.length} 張，點擊放大）</span>
+        <span class="rec-detail-label">${icon("camera", 14)} 憑證照片（共 ${photos.length} 張，點擊放大）</span>
         <div class="rec-detail-photos">
           ${photos.map((url, idx) => `<img src="${url}" data-photo-idx="${idx}" alt="照片 ${idx + 1}" title="點擊放大 (${idx + 1}/${photos.length})" />`).join("")}
         </div>
@@ -255,7 +256,7 @@ function buildRecordDetailHtml(rec, recCats, photos) {
     <td colspan="8">
       <div class="rec-detail">
         <div class="rec-detail-section">
-          <span class="rec-detail-label">🔧 本次保養項目：</span>
+          <span class="rec-detail-label">${icon("wrench", 14)} 本次保養項目：</span>
           ${
             recCats.length
               ? recCats.map((c) => `<span class="badge badge-category" style="margin: 0 4px 0 0;">${escapeHtml(c)}</span>`).join("")
@@ -263,15 +264,15 @@ function buildRecordDetailHtml(rec, recCats, photos) {
           }
         </div>
         <div class="rec-detail-section">
-          <span class="rec-detail-label">🛢️ 油品 / 零件規格：</span>
+          <span class="rec-detail-label">${icon("droplet", 14)} 油品 / 零件規格：</span>
           <span>${escapeHtml(rec.oil_spec || "未填寫")}</span>
         </div>
         <div class="rec-detail-section">
-          <span class="rec-detail-label">💰 本次花費：</span>
+          <span class="rec-detail-label">${icon("wallet", 14)} 本次花費：</span>
           <span class="odo-badge">$ ${Number(rec.cost || 0).toLocaleString("zh-TW", { maximumFractionDigits: 1 })} 元</span>
         </div>
         <div class="rec-detail-section">
-          <span class="rec-detail-label">📝 備註：</span>
+          <span class="rec-detail-label">${icon("stickyNote", 14)} 備註：</span>
           <div class="rec-detail-notes">${escapeHtml(rec.notes || "無")}</div>
         </div>
         ${photoHtml}

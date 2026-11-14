@@ -4,6 +4,7 @@
 
 import { api } from "../api.js";
 import { state, getActiveVehicle } from "../state.js";
+import { icon } from "../icons.js";
 import { escapeHtml, showToast } from "./toast.js";
 import { openLightbox } from "./lightbox.js";
 import { openRecordModal } from "./recordForm.js";
@@ -112,11 +113,11 @@ export function renderPartLibrary() {
       photos.length > 0
         ? `
           <img src="${photos[0]}" alt="${escapeHtml(part.name)}" title="點擊放大檢視零件與料號圖片" />
-          <span class="part-photo-count">📷 ${photos.length} 張圖片</span>
+          <span class="part-photo-count">${icon("camera", 14)} ${photos.length} 張圖片</span>
         `
         : `
           <div class="part-card-no-photo">
-            <span style="font-size: 2rem;">🔩</span>
+            ${icon("package", 36)}
             <span>尚未上傳零件圖片</span>
           </div>
         `;
@@ -125,7 +126,7 @@ export function renderPartLibrary() {
       ? `
         <div class="part-number-box">
           <span>料號：<strong>${escapeHtml(part.part_number)}</strong></span>
-          <button type="button" class="btn btn-sm btn-ghost btn-copy-pn" title="複製原廠料號">📋 複製</button>
+          <button type="button" class="btn btn-sm btn-ghost btn-copy-pn" title="複製原廠料號">${icon("copy", 14)} 複製</button>
         </div>
       `
       : "";
@@ -133,7 +134,7 @@ export function renderPartLibrary() {
     const lowStock = part.reorder_point > 0 && part.stock_qty <= part.reorder_point;
     const stockHtml = `
       <div class="part-stock-row">
-        <span class="part-stock-label">📦 庫存</span>
+        <span class="part-stock-label">${icon("package", 14)} 庫存</span>
         <div class="part-stock-adj">
           <button type="button" class="stock-adj-btn btn-stock-dec" title="用掉一件（庫存 −1）">−</button>
           <span class="part-stock-qty">${Number(part.stock_qty || 0).toLocaleString()} 件</span>
@@ -141,7 +142,7 @@ export function renderPartLibrary() {
         </div>
         ${
           lowStock
-            ? `<span class="badge badge-low-stock" title="目前庫存已低於補貨門檻（${part.reorder_point} 件），記得補貨">⚠️ 需補貨</span>`
+            ? `<span class="badge badge-low-stock" title="目前庫存已低於補貨門檻（${part.reorder_point} 件），記得補貨">${icon("alert", 14)} 需補貨</span>`
             : ""
         }
       </div>
@@ -160,17 +161,17 @@ export function renderPartLibrary() {
           <span class="part-price-tag">${part.reference_price > 0 ? `$ ${Number(part.reference_price).toLocaleString()}` : "未定價"}</span>
         </div>
         ${partNoHtml}
-        ${part.spec ? `<p class="part-meta-text">📏 規格：${escapeHtml(part.spec)}</p>` : ""}
-        ${part.notes ? `<p class="part-notes-text">💡 ${escapeHtml(part.notes)}</p>` : ""}
+        ${part.spec ? `<p class="part-meta-text">${icon("ruler", 14)} 規格：${escapeHtml(part.spec)}</p>` : ""}
+        ${part.notes ? `<p class="part-notes-text">${icon("bulb", 14)} ${escapeHtml(part.notes)}</p>` : ""}
       </div>
       ${stockHtml}
       <div class="part-card-footer">
         <button type="button" class="btn btn-sm btn-primary btn-use-part" title="將此零件規格與單價帶入左側保養紀錄表單">
-          ➕ 帶入保養表單
+          ${icon("plus", 14)} 帶入保養表單
         </button>
         <div class="row-actions">
-          <button type="button" class="btn btn-sm btn-outline btn-edit-part">✏️ 編輯</button>
-          <button type="button" class="btn btn-sm btn-danger-outline btn-del-part">🗑</button>
+          <button type="button" class="btn btn-sm btn-outline btn-edit-part">${icon("pencil", 14)} 編輯</button>
+          <button type="button" class="btn btn-sm btn-danger-outline btn-del-part">${icon("trash", 14)}</button>
         </div>
       </div>
     `;
@@ -190,7 +191,7 @@ export function renderPartLibrary() {
     copyBtn?.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(part.part_number);
-        showToast(`📋 已複製料號：${part.part_number}`, "success");
+        showToast(`已複製料號：${part.part_number}`, "success");
       } catch (_) {
         showToast(`料號：${part.part_number}`, "success");
       }
@@ -243,7 +244,7 @@ async function adjustPartStock(part, delta) {
     renderPartLibrary();
     const lowNow = updated.reorder_point > 0 && updated.stock_qty <= updated.reorder_point;
     if (lowNow && (Number(part.stock_qty) || 0) > (Number(part.reorder_point) || 0)) {
-      showToast(`⚠️「${part.name}」庫存已達補貨門檻（剩 ${updated.stock_qty} 件）`, "error");
+      showToast(`「${part.name}」庫存已達補貨門檻（剩 ${updated.stock_qty} 件）`, "error");
     }
   } catch (err) {
     showToast(err.message || "庫存更新失敗", "error");
@@ -260,9 +261,9 @@ export function openPartModal(part = null) {
   stagedPartFiles = [];
   keptExistingPartPhotos = part ? [...(part.photo_names || [])] : [];
 
-  document.getElementById("part-modal-title").textContent = part
-    ? `✏️ 編輯原廠零件（${vehicle.name}）`
-    : `🔩 新增常用原廠零件（${vehicle.name}）`;
+  document.getElementById("part-modal-title").innerHTML = part
+    ? `${icon("pencil", 15)} 編輯原廠零件（${escapeHtml(vehicle.name)}）`
+    : `${icon("package", 15)} 新增常用原廠零件（${escapeHtml(vehicle.name)}）`;
 
   // 填入對應保養類別下拉選單
   const catSelect = document.getElementById("p-category");

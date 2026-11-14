@@ -1,9 +1,10 @@
 /**
  * AI 汽機車維修助手 UI 模組 (aiAssistant.js)
- * 串接後端方案 B (google-antigravity Python SDK + 車庫資料庫工具呼叫 + 多模態圖片/文件辨識 + SQLite 對話紀錄持久化)
+ * 串接後端 SDK 模式 (google-antigravity Python SDK + 車庫資料庫工具呼叫 + 多模態圖片/文件辨識 + SQLite 對話紀錄持久化)
  */
 
 import { api } from "../api.js";
+import { icon } from "../icons.js";
 import { state, getActiveVehicle } from "../state.js";
 import { escapeHtml, showToast } from "./toast.js";
 import { openLightbox } from "./lightbox.js";
@@ -85,7 +86,7 @@ function renderStagedAttachments() {
       }
       return `
         <div class="ai-staged-item ai-staged-doc-item" title="${escapeHtml(file.name)}">
-          <span class="ai-staged-doc-icon">📄</span>
+          <span class="ai-staged-doc-icon">${icon("file", 16)}</span>
           <span class="ai-staged-name">${escapeHtml(file.name)}</span>
           <button type="button" class="ai-staged-remove" data-remove-idx="${idx}" aria-label="移除">✕</button>
         </div>
@@ -113,7 +114,7 @@ function addFilesToStaging(fileList) {
 
   const inputEl = document.getElementById("ai-chat-input");
   if (inputEl && !inputEl.value.trim()) {
-    inputEl.placeholder = "已附加檔案！可直接按「發送 ➤」由 AI 自動辨識，或補充想詢問的重點...";
+    inputEl.placeholder = "已附加檔案，可直接按「發送」由 AI 自動辨識，或補充想詢問的重點...";
   }
   inputEl?.focus();
 }
@@ -215,24 +216,24 @@ function renderEngineStatusBadge() {
   if (!badgeEl) return;
 
   if (aiConfig.engine_mode === "sdk" && aiConfig.has_api_key) {
-    badgeEl.textContent = `⚡ Antigravity SDK v${aiConfig.sdk_version}`;
+    badgeEl.innerHTML = `${icon("bot", 13)} Antigravity SDK v${aiConfig.sdk_version}`;
     badgeEl.className = "ai-engine-badge sdk-ready";
   } else if (aiConfig.engine_mode === "sdk" && !aiConfig.has_api_key && aiConfig.cli_available) {
-    badgeEl.textContent = `🔗 SDK (CLI OAuth 免金鑰備援)`;
+    badgeEl.innerHTML = `${icon("bot", 13)} SDK (CLI OAuth 免金鑰備援)`;
     badgeEl.className = "ai-engine-badge cli-fallback";
   } else if (aiConfig.engine_mode === "cli") {
-    badgeEl.textContent = `🔗 AGY CLI (OAuth 模式)`;
+    badgeEl.innerHTML = `${icon("bot", 13)} AGY CLI (OAuth 模式)`;
     badgeEl.className = "ai-engine-badge cli-fallback";
   } else {
-    badgeEl.textContent = `⚠️ 待設定 API Key`;
+    badgeEl.innerHTML = `${icon("alert", 13)} 待設定 API Key`;
     badgeEl.className = "ai-engine-badge need-key";
   }
 
   if (hintEl) {
     if (aiConfig.has_api_key) {
-      hintEl.innerHTML = `✅ 已綁定金鑰：<code>${escapeHtml(aiConfig.masked_api_key)}</code>（方案 B 原生 SDK + Python 工具呼叫已啟用）`;
+      hintEl.innerHTML = `${icon("check", 14)} 已綁定金鑰：<code>${escapeHtml(aiConfig.masked_api_key)}</code>（SDK 模式：Python 原生工具呼叫已啟用）`;
     } else {
-      hintEl.innerHTML = `💡 尚未儲存 Gemini API Key。輸入金鑰後即可啟用 <strong>google-antigravity SDK 原生工具呼叫</strong>（未填時將自動使用本機已登入之 <code>agy.exe</code> OAuth 備援）。`;
+      hintEl.innerHTML = `${icon("bulb", 14)} 尚未儲存 Gemini API Key。輸入金鑰後即可啟用 <strong>google-antigravity SDK 原生工具呼叫</strong>（未填時將自動使用本機已登入之 <code>agy.exe</code> OAuth 備援）。`;
     }
   }
 }
@@ -247,7 +248,7 @@ function renderSessionSelector() {
   const sessions = vState.sessions || [];
 
   const optionsHtml = [
-    `<option value="" ${!vState.activeSessionId ? "selected" : ""}>✨ 新對話（點擊下方問題或上傳圖片開始）</option>`,
+    `<option value="" ${!vState.activeSessionId ? "selected" : ""}>新對話（點擊下方問題或上傳圖片開始）</option>`,
     ...sessions.map((s) => {
       const selected = Number(s.id) === Number(vState.activeSessionId) ? "selected" : "";
       const timeTag = formatShortTime(s.updated_at);
@@ -327,10 +328,10 @@ export async function syncAiAssistantVehicleHeader() {
     renderMessages();
     return;
   }
-  const icon = vehicle.type === "汽車" ? "🚗" : "🏍️";
-  const plate = vehicle.license_plate ? ` · ${vehicle.license_plate}` : "";
+  const typeIcon = icon(vehicle.type === "汽車" ? "car" : "bike", 15);
+  const plate = vehicle.license_plate ? ` · ${escapeHtml(vehicle.license_plate)}` : "";
   const odo = Number(state.stats?.latest_odometer || 0).toLocaleString();
-  badge.textContent = `${icon} ${vehicle.name}${plate} · ${odo} km`;
+  badge.innerHTML = `${typeIcon} ${escapeHtml(vehicle.name)}${plate} · ${odo} km`;
 
   await loadSessionsForActiveVehicle();
 }
@@ -345,14 +346,14 @@ function renderMessageAttachmentsHtml(attachments) {
         return `
           <div class="ai-msg-att-img-wrap" data-lightbox-url="${escapeHtml(url)}" data-lightbox-caption="${escapeHtml(name)}">
             <img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" class="ai-msg-att-img" />
-            <span class="ai-msg-att-img-label">🔍 ${escapeHtml(name)}</span>
+            <span class="ai-msg-att-img-label">${icon("search", 13)} ${escapeHtml(name)}</span>
           </div>
         `;
       }
       const hrefAttr = url ? `href="${escapeHtml(url)}" target="_blank" rel="noopener"` : "";
       return `
         <a ${hrefAttr} class="ai-msg-att-doc">
-          <span>📄</span>
+          <span>${icon("file", 16)}</span>
           <span>${escapeHtml(name)}</span>
         </a>
       `;
@@ -377,25 +378,25 @@ function renderMessages() {
     const savedCount = (vState.sessions || []).length;
     const savedHint =
       savedCount > 0
-        ? `<div class="ai-saved-sessions-hint">📂 本車已有 <strong>${savedCount} 筆</strong>歷史對話紀錄，可隨時由上方「💬 對話紀錄」下拉選單切換調閱！</div>`
+        ? `<div class="ai-saved-sessions-hint">${icon("folder", 14)} 本車已有 <strong>${savedCount} 筆</strong>歷史對話紀錄，可隨時由上方「${icon("message", 13)} 對話紀錄」下拉選單切換調閱</div>`
         : "";
 
     container.innerHTML = `
       <div class="ai-welcome-card">
-        <div class="ai-welcome-icon">🧑‍🔧</div>
+        <div class="ai-welcome-icon">${icon("wrench", 40)}</div>
         <h4>嗨！我是您的 AI 首席黑手維修技師</h4>
         <p>
-          我已透過 <strong>google-antigravity SDK (方案 B)</strong> 連線至車庫資料庫，並載入
+          我已透過 <strong>google-antigravity SDK（SDK 模式）</strong> 連線至車庫資料庫，並載入
           <strong>【${vName}】</strong> 的完整履歷：
         </p>
         <div class="ai-context-pills">
-          <span class="ai-ctx-pill">📍 最新里程：${odo} km</span>
-          <span class="ai-ctx-pill">📋 歷史保養：${recCount} 筆</span>
-          <span class="ai-ctx-pill">🔩 原廠零件庫：${partCount} 項</span>
+          <span class="ai-ctx-pill">${icon("mapPin", 13)} 最新里程：${odo} km</span>
+          <span class="ai-ctx-pill">${icon("clipboard", 13)} 歷史保養：${recCount} 筆</span>
+          <span class="ai-ctx-pill">${icon("wrench", 13)} 原廠零件庫：${partCount} 項</span>
         </div>
         ${savedHint}
         <p class="ai-welcome-sub">
-          您可以點選<strong>「一鍵快捷診斷」</strong>、點擊左下角 <strong>📎 上傳維修工單 / 零件料號照片 / 車況相片 / PDF 手冊</strong>（或直接 <code>Ctrl+V</code> 貼上截圖）讓我幫您辨識分析！
+          您可以點選<strong>「一鍵快捷診斷」</strong>、點擊左下角 <strong>${icon("paperclip", 14)} 上傳維修工單 / 零件料號照片 / 車況相片 / PDF 手冊</strong>（或直接 <code>Ctrl+V</code> 貼上截圖）讓我幫您辨識分析
         </p>
       </div>
     `;
@@ -419,7 +420,7 @@ function renderMessages() {
       const toolsHtml =
         m.tool_calls && m.tool_calls.length
           ? `<div class="ai-tool-calls-bar">
-              ${m.tool_calls.map((t) => `<span class="ai-tool-chip">🔧 ${escapeHtml(t)}</span>`).join("")}
+              ${m.tool_calls.map((t) => `<span class="ai-tool-chip">${icon("wrench", 13)} ${escapeHtml(t)}</span>`).join("")}
             </div>`
           : "";
 
@@ -430,7 +431,7 @@ function renderMessages() {
 
       return `
         <div class="ai-msg ai-msg-assistant">
-          <div class="ai-msg-avatar">🧑‍🔧</div>
+          <div class="ai-msg-avatar">${icon("wrench", 18)}</div>
           <div class="ai-msg-content-wrap">
             ${toolsHtml}
             <div class="ai-msg-bubble ai-markdown-body">${renderMarkdown(m.content)}</div>
@@ -444,7 +445,7 @@ function renderMessages() {
   if (isSending) {
     container.innerHTML += `
       <div class="ai-msg ai-msg-assistant" id="ai-thinking-row">
-        <div class="ai-msg-avatar">🧑‍🔧</div>
+        <div class="ai-msg-avatar">${icon("wrench", 18)}</div>
         <div class="ai-msg-content-wrap">
           <div class="ai-msg-bubble ai-thinking-bubble">
             <span class="ai-dot"></span><span class="ai-dot"></span><span class="ai-dot"></span>
@@ -544,7 +545,7 @@ async function sendPrompt(promptText) {
   if (inputEl) {
     inputEl.value = "";
     inputEl.placeholder =
-      "詢問 AI 技師，或點左側 📎 上傳工單收據/零件照片/PDF手冊（亦可直接 Ctrl+V 貼上截圖）...";
+      "詢問 AI 技師，或點左側上傳工單收據/零件照片/PDF手冊（亦可直接 Ctrl+V 貼上截圖）...";
   }
   stagedFiles = [];
   if (fileInputEl) fileInputEl.value = "";
@@ -592,7 +593,7 @@ async function sendPrompt(promptText) {
   } catch (err) {
     vState.messages.push({
       role: "assistant",
-      content: `⚠️ **執行發生錯誤**：${err.message || "無法連線至 AI 引擎"}`,
+      content: `**執行發生錯誤**：${err.message || "無法連線至 AI 引擎"}`,
       tool_calls: [],
       engine_label: "系統提示",
     });
@@ -672,7 +673,7 @@ export function initAiAssistant() {
     renderStagedAttachments();
     renderSessionSelector();
     renderMessages();
-    showToast("✨ 已切換至新對話（歷史對話仍保留於下拉選單中）", "success");
+    showToast("已切換至新對話（歷史對話仍保留於下拉選單中）", "success");
   });
 
   // 下拉選單切換歷史對話紀錄
@@ -714,7 +715,7 @@ export function initAiAssistant() {
       vState.conversationId = null;
       vState.messages = [];
       await loadSessionsForActiveVehicle();
-      showToast(res.message || "🗑 已刪除該筆對話紀錄", "success");
+      showToast(res.message || "已刪除該筆對話紀錄", "success");
     } catch (err) {
       showToast(err.message || "刪除對話紀錄失敗", "error");
     }
@@ -741,7 +742,7 @@ export function initAiAssistant() {
       renderEngineStatusBadge();
       syncSettingsForm();
       document.getElementById("ai-settings-panel")?.classList.add("hidden");
-      showToast(res.message || "✅ 已更新 AI 引擎設定", "success");
+      showToast(res.message || "已更新 AI 引擎設定", "success");
     } catch (err) {
       showToast(err.message || "儲存設定失敗", "error");
     }
@@ -756,7 +757,7 @@ export function initAiAssistant() {
     });
   });
 
-  // 點擊「📷 拍工單/零件/文件 AI 辨識」快捷鈕直接觸發檔案選取器
+  // 點擊「拍工單/零件/文件 AI 辨識」快捷鈕直接觸發檔案選取器
   const fileInputEl = document.getElementById("ai-file-input");
   document.getElementById("btn-ai-quick-upload")?.addEventListener("click", () => {
     fileInputEl?.click();

@@ -4,6 +4,7 @@
 
 import { api } from "./api.js";
 import { state, getActiveVehicle } from "./state.js";
+import { icon } from "./icons.js";
 import { escapeHtml, showToast } from "./ui/toast.js";
 import { initLightbox } from "./ui/lightbox.js";
 import {
@@ -22,18 +23,18 @@ function renderVehicleTabs() {
   if (!nav) return;
 
   if (!state.vehicles.length) {
-    nav.innerHTML = `<span style="padding:10px 0; color:#94a3b8;">尚無車輛，請點擊右上角「🚗 車輛管理」新增車輛</span>`;
+    nav.innerHTML = `<span style="padding:10px 0; color:#94a3b8;">尚無車輛，請點擊右上角「車輛管理」新增車輛</span>`;
     return;
   }
 
   nav.innerHTML = state.vehicles
     .map((v) => {
-      const icon = v.type === "汽車" ? "🚗" : "🏍️";
+      const typeIcon = icon(v.type === "汽車" ? "car" : "bike", 15);
       const activeClass = v.id === Number(state.activeVehicleId) ? "active" : "";
       const tagText = v.license_plate ? v.license_plate : v.type;
       return `
         <button type="button" class="vehicle-tab ${activeClass}" data-vid="${v.id}">
-          <span>${icon} ${escapeHtml(v.name)}</span>
+          <span>${typeIcon} ${escapeHtml(v.name)}</span>
           <span class="vehicle-tab-tag">${escapeHtml(tagText)}</span>
         </button>
       `;
@@ -62,11 +63,11 @@ function renderVehicleHeroBar() {
     if (nameEl) nameEl.textContent = "尚無車輛";
     if (plateEl) plateEl.classList.add("hidden");
     if (badgeEl) badgeEl.textContent = "";
-    if (metaRowEl) metaRowEl.innerHTML = `<span class="vehicle-hero-spec">請點擊右上角「🚗 車輛管理」新增車輛</span>`;
+    if (metaRowEl) metaRowEl.innerHTML = `<span class="vehicle-hero-spec">請點擊右上角「車輛管理」新增車輛</span>`;
     return;
   }
 
-  if (iconEl) iconEl.textContent = vehicle.type === "汽車" ? "🚗" : "🏍️";
+  if (iconEl) iconEl.innerHTML = icon(vehicle.type === "汽車" ? "car" : "bike", 30);
   if (nameEl) nameEl.textContent = vehicle.name;
 
   if (plateEl) {
@@ -89,24 +90,24 @@ function renderVehicleHeroBar() {
     const items = [];
     const odo = Number(vehicle.current_odometer || 0);
     items.push(
-      `<span class="hero-meta-item">⛽ 目前里程：<strong>${odo.toLocaleString()} km</strong> <button type="button" class="btn btn-sm btn-outline" id="btn-update-odo">更新</button></span>`
+      `<span class="hero-meta-item">${icon("gauge", 14)} 目前里程：<strong>${odo.toLocaleString()} km</strong> <button type="button" class="btn btn-sm btn-outline" id="btn-update-odo">更新</button></span>`
     );
     if (vehicle.default_spec) {
-      items.push(`<span class="hero-meta-item">🛢️ 預設規格：<strong>${escapeHtml(vehicle.default_spec)}</strong></span>`);
+      items.push(`<span class="hero-meta-item">${icon("droplet", 14)} 預設規格：<strong>${escapeHtml(vehicle.default_spec)}</strong></span>`);
     }
     if (vehicle.engine_number) {
       items.push(
-        `<span class="hero-meta-item hero-meta-copy" data-copy="${escapeHtml(vehicle.engine_number)}" title="點擊複製引擎號碼">⚙️ 引擎號碼：<strong>${escapeHtml(vehicle.engine_number)}</strong> 📋</span>`
+        `<span class="hero-meta-item hero-meta-copy" data-copy="${escapeHtml(vehicle.engine_number)}" title="點擊複製引擎號碼">${icon("settings", 14)} 引擎號碼：<strong>${escapeHtml(vehicle.engine_number)}</strong> ${icon("copy", 14)}</span>`
       );
     }
     if (vehicle.manufacture_date) {
-      items.push(`<span class="hero-meta-item">🏭 出廠年月：<strong>${escapeHtml(vehicle.manufacture_date)}</strong></span>`);
+      items.push(`<span class="hero-meta-item">${icon("factory", 14)} 出廠年月：<strong>${escapeHtml(vehicle.manufacture_date)}</strong></span>`);
     }
     if (vehicle.issue_date) {
-      items.push(`<span class="hero-meta-item">📅 發照日期：<strong>${escapeHtml(vehicle.issue_date)}</strong></span>`);
+      items.push(`<span class="hero-meta-item">${icon("calendar", 14)} 發照日期：<strong>${escapeHtml(vehicle.issue_date)}</strong></span>`);
     }
     if (!items.length) {
-      items.push(`<span class="vehicle-hero-spec">可在右上角「🚗 車輛管理」設定車牌、引擎號碼、出廠年月與發照日期</span>`);
+      items.push(`<span class="vehicle-hero-spec">可在右上角「車輛管理」設定車牌、引擎號碼、出廠年月與發照日期</span>`);
     }
     metaRowEl.innerHTML = items.join("");
 
@@ -115,7 +116,7 @@ function renderVehicleHeroBar() {
         const val = el.getAttribute("data-copy") || "";
         try {
           await navigator.clipboard.writeText(val);
-          showToast(`📋 已複製引擎號碼：${val}`, "success");
+          showToast(`已複製引擎號碼：${val}`, "success");
         } catch (_) {
           showToast(`引擎號碼：${val}`, "success");
         }
@@ -129,7 +130,7 @@ function renderVehicleHeroBar() {
         const itemEl = odoBtn.closest(".hero-meta-item");
         if (!itemEl) return;
         itemEl.innerHTML = `
-          ⛽ 目前里程：
+          ${icon("gauge", 14)} 目前里程：
           <input type="number" min="0" step="1" id="odo-edit-input" class="form-control odo-edit-input" value="${odo}" />
           <span class="odo-edit-unit">km</span>
           <button type="button" class="btn btn-sm btn-primary" id="odo-edit-save">存</button>
@@ -177,7 +178,8 @@ function renderDueChips() {
 
   el.innerHTML = items
     .map((it) => {
-      const icon = it.status === "overdue" ? "⚠️" : it.status === "soon" ? "⏰" : "✅";
+      const statusIcon =
+        it.status === "overdue" ? icon("alert", 14) : it.status === "soon" ? icon("clock", 14) : icon("check", 14);
       const statusText = it.status === "overdue" ? "已到期" : it.status === "soon" ? "快到期" : "正常";
       const parts = [];
       if (it.km_interval > 0) {
@@ -189,7 +191,7 @@ function renderDueChips() {
       return `
         <button type="button" class="due-chip due-chip-${it.status}" data-due-cat="${escapeHtml(it.category)}"
           title="上次：${it.last_date}（${Number(it.last_odometer).toLocaleString()} km）— 點擊檢視此項目紀錄">
-          ${icon} ${escapeHtml(it.category)}：${escapeHtml(parts.join("・"))}（${statusText}）
+          ${statusIcon} ${escapeHtml(it.category)}：${escapeHtml(parts.join("・"))}（${statusText}）
         </button>
       `;
     })
@@ -342,7 +344,7 @@ async function initApp() {
 
   initAiAssistant();
 
-  // 綁定「➕ 新增保養紀錄」與「🔩 新增原廠零件」快捷按鈕
+  // 綁定「新增保養紀錄」與「新增原廠零件」快捷按鈕
   document.getElementById("btn-hero-add-record")?.addEventListener("click", () => openRecordModal(null));
   document.getElementById("btn-subtab-add-record")?.addEventListener("click", () => openRecordModal(null));
   document.getElementById("btn-hero-add-part")?.addEventListener("click", () => openPartModal(null));
@@ -378,8 +380,8 @@ async function initApp() {
   document.getElementById("btn-backup")?.addEventListener("click", async () => {
     const btn = document.getElementById("btn-backup");
     btn.disabled = true;
-    const oldLabel = btn.textContent;
-    btn.textContent = "⏳ 備份中...";
+    const oldLabel = btn.innerHTML;
+    btn.innerHTML = icon("clock", 14) + " 備份中...";
     try {
       const res = await api.createBackup();
       showToast(res.message || "備份完成", "success");
@@ -393,7 +395,7 @@ async function initApp() {
       showToast(err.message || "備份失敗", "error");
     } finally {
       btn.disabled = false;
-      btn.textContent = oldLabel;
+      btn.innerHTML = oldLabel;
     }
   });
 
@@ -415,7 +417,8 @@ function showBootstrapError(err) {
   if (!card) return;
   const msgEl = document.getElementById("bootstrap-error-msg");
   if (msgEl) {
-    msgEl.textContent = `⚠️ ${err?.message || "無法載入車庫資料，請確認車庫主機是否啟動"}（可檢查 Wi-Fi 是否連在區網、或重新整理頁面）`;
+    msgEl.innerHTML =
+      icon("alert", 14) + " " + escapeHtml(err?.message || "無法載入車庫資料，請確認車庫主機是否啟動") + "（可檢查 Wi-Fi 是否連在區網、或重新整理頁面）";
   }
   card.classList.remove("hidden");
 }
