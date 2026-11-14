@@ -1,4 +1,4 @@
-"""AI 汽機車維修助手 Controller（方案 B：整合官方 google-antigravity Python SDK + 資料庫工具呼叫 + 多模態圖片/文件辨識 + 多對話紀錄持久化）。"""
+"""AI 汽機車維修助手 Controller（SDK 模式：整合官方 google-antigravity Python SDK + 資料庫工具呼叫 + 多模態圖片/文件辨識 + 多對話紀錄持久化）。"""
 from __future__ import annotations
 
 import asyncio
@@ -79,17 +79,16 @@ def _derive_session_title(message: str, attachments: list[dict[str, Any]] | None
     """從使用者第一句提問或上傳檔案自動產生簡潔的對話標題。"""
     text = (message or "").strip()
     if "保養健檢報告" in text:
-        return "🩺 保養健檢與下次建議"
+        return "保養健檢與下次建議"
     if "異常症狀排查" in text:
-        return "🔍 異常症狀與通病排查"
+        return "異常症狀與通病排查"
     if "常用原廠零件庫" in text and "日常保養常見耗材" in text:
-        return "🔩 耗材規格與原廠料號"
+        return "耗材規格與原廠料號"
     if "歷史保養花費結構" in text:
-        return "💰 歷史花費與養車分析"
+        return "歷史花費與養車分析"
     if attachments and ("請幫我仔細辨識並分析" in text or not text):
         first_att = attachments[0].get("original_name") or "檔案"
-        icon = "📷" if attachments[0].get("is_image") else "📄"
-        return f"{icon} AI 辨識：{first_att[:16]}"
+        return f"AI 辨識：{first_att[:16]}"
     first_line = text.splitlines()[0].strip() if text else "新對話"
     if len(first_line) > 22:
         return first_line[:22] + "…"
@@ -97,7 +96,7 @@ def _derive_session_title(message: str, attachments: list[dict[str, Any]] | None
 
 
 # =============================================================================
-# Custom Python Tools for google-antigravity Agent (Option B Function Calling)
+# Custom Python Tools for google-antigravity Agent (SDK 模式 Function Calling)
 # =============================================================================
 
 def get_fleet_vehicles() -> str:
@@ -276,7 +275,7 @@ TOOL_DISPLAY_NAMES = {
 
 
 class AiController:
-    """整合 google-antigravity SDK (方案 B) 與車庫 SQLite 資料庫的 AI 維修助手控制器。"""
+    """整合 google-antigravity SDK (SDK 模式) 與車庫 SQLite 資料庫的 AI 維修助手控制器。"""
 
     # =========================================================================
     # 附件上傳處理 (支援圖片 JPG/PNG/WebP/BMP 與文件 PDF/TXT/CSV/JSON/MD)
@@ -805,7 +804,7 @@ class AiController:
         cli_path = cls._find_agy_cli()
         if not cli_path:
             raise RuntimeError(
-                "尚未設定 GEMINI_API_KEY，且找不到本機 agy.exe。請點擊右上角「⚙️ 引擎設定」輸入 Gemini API Key。"
+                "尚未設定 GEMINI_API_KEY，且找不到本機 agy.exe。請點擊右上角「引擎設定」輸入 Gemini API Key。"
             )
 
         os.makedirs(EMPTY_CLI_WS_DIR, exist_ok=True)
@@ -1023,8 +1022,8 @@ class AiController:
                     res["engine_label"] = "AGY CLI (OAuth 自動備援)"
             else:
                 raise RuntimeError(
-                    "請先點擊對話窗右上角「⚙️ 引擎設定」輸入您的 GEMINI_API_KEY，"
-                    "即可啟用方案 B (google-antigravity Python SDK)。"
+                    "請先點擊對話窗右上角「引擎設定」輸入您的 GEMINI_API_KEY，"
+                    "即可啟用 SDK 模式 (google-antigravity Python SDK)。"
                 )
 
             cls._append_message(
@@ -1041,7 +1040,7 @@ class AiController:
             return res
 
         except Exception as exc:
-            err_text = f"⚠️ **執行發生錯誤**：{exc}"
+            err_text = f"**執行發生錯誤**：{exc}"
             cls._append_message(
                 session_id=active_session_id,
                 role="assistant",

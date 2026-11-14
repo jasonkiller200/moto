@@ -145,7 +145,7 @@ def update_vehicle_odometer(vehicle_id: int):
     if not vehicle:
         return jsonify({"error": "找不到該車輛"}), 404
     return jsonify({
-        "message": f"⛽ 已更新【{vehicle.name}】目前里程：{odometer:,} km",
+        "message": f"已更新【{vehicle.name}】目前里程：{odometer:,} km",
         "vehicle": vehicle.to_dict(),
     })
 
@@ -230,7 +230,7 @@ def create_backup_route():
     except Exception as e:
         return jsonify({"error": f"備份失敗：{e}"}), 500
     BackupController.prune_old_backups()
-    return jsonify({"message": f"💾 備份完成：{info['filename']}", "backup": info})
+    return jsonify({"message": f"備份完成：{info['filename']}", "backup": info})
 
 
 @api_bp.route("/backup", methods=["GET"])
@@ -291,7 +291,7 @@ def create_record(vehicle_id: int):
         return jsonify({"error": f"儲存失敗：{e}"}), 500
 
     return jsonify({
-        "message": f"🎉 {vehicle.name} 的 {rec.odometer:,} km 保養紀錄已儲存！",
+        "message": f"{vehicle.name} 的 {rec.odometer:,} km 保養紀錄已儲存",
         "record": rec.to_dict(),
     }), 201
 
@@ -335,7 +335,7 @@ def update_record(record_id: int):
         return jsonify({"error": f"更新失敗：{e}"}), 500
 
     return jsonify({
-        "message": f"💾 已更新 {rec.date}（{rec.odometer:,} km）的保養紀錄！",
+        "message": f"已更新 {rec.date}（{rec.odometer:,} km）的保養紀錄",
         "record": rec.to_dict(),
     })
 
@@ -347,7 +347,7 @@ def delete_record(record_id: int):
         return jsonify({"error": "找不到該筆保養紀錄"}), 404
     label = existing.label
     RecordController.delete(record_id)
-    return jsonify({"message": f"🗑 已刪除紀錄：{label}"})
+    return jsonify({"message": f"已刪除紀錄：{label}"})
 
 
 @api_bp.route("/vehicles/<int:vehicle_id>/parts", methods=["POST"])
@@ -378,7 +378,7 @@ def create_part(vehicle_id: int):
         return jsonify({"error": err}), 400
 
     return jsonify({
-        "message": f"🔩 已新增常用零件【{part.name}】",
+        "message": f"已新增常用零件【{part.name}】",
         "part": part.to_dict(),
     }), 201
 
@@ -420,7 +420,7 @@ def update_part(part_id: int):
         return jsonify({"error": err}), 400
 
     return jsonify({
-        "message": f"💾 已更新零件【{part.name}】",
+        "message": f"已更新零件【{part.name}】",
         "part": part.to_dict(),
     })
 
@@ -432,11 +432,11 @@ def delete_part(part_id: int):
         return jsonify({"error": "找不到該筆零件資料"}), 404
     name = existing.name
     PartController.delete(part_id)
-    return jsonify({"message": f"🗑 已刪除零件【{name}】"})
+    return jsonify({"message": f"已刪除零件【{name}】"})
 
 
 # =============================================================================
-# AI 汽機車維修助手 API (方案 B: google-antigravity SDK)
+# AI 汽機車維修助手 API (SDK 模式: google-antigravity Python SDK)
 # =============================================================================
 
 @api_bp.route("/ai/config", methods=["GET"])
@@ -455,7 +455,7 @@ def update_ai_config():
         model=payload.get("model"),
     )
     return jsonify({
-        "message": "✅ 已儲存 AI 維修助手引擎設定",
+        "message": "已儲存 AI 維修助手引擎設定",
         "config": status,
     })
 
@@ -497,7 +497,7 @@ def delete_ai_session(session_id: int):
     ok = AiController.delete_session(session_id)
     if not ok:
         return jsonify({"error": "找不到該筆對話紀錄"}), 404
-    return jsonify({"message": "🗑 已刪除該筆 AI 對話紀錄"})
+    return jsonify({"message": "已刪除該筆 AI 對話紀錄"})
 
 
 def _parse_ai_chat_request():
