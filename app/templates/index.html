@@ -7,7 +7,7 @@
   <link rel="icon" href="/favicon.ico" type="image/svg+xml" />
   <!-- 專業黑手機修工作站與等寬數據字型 (Inter & JetBrains Mono，自架 woff2) -->
   <link rel="stylesheet" href="/static/css/fonts.css" />
-  <link rel="stylesheet" href="/static/css/style.css?v=19" />
+  <link rel="stylesheet" href="/static/css/style.css?v=20" />
 </head>
 <body>
   <!-- 頂部導覽列 -->
@@ -291,7 +291,7 @@
           <!-- 編輯模式：既有照片保留 / 移除管理 -->
           <div id="existing-record-photos-group" class="form-group hidden">
             <label>已儲存照片（點擊右上角 ✕ 可移除該張照片）</label>
-            <div id="existing-record-photos-list" class="photo-Grid-preview"></div>
+            <div id="existing-record-photos-list" class="photo-grid-preview"></div>
           </div>
 
           <!-- 多張照片上傳區 -->
@@ -302,7 +302,7 @@
               <span class="upload-dropzone-icon" data-icon="camera" data-size="28"></span>
               <span class="upload-dropzone-text">點擊拍照或選取多張圖片 (JPG / PNG / WebP)</span>
             </label>
-            <div id="staged-record-photos-list" class="photo-Grid-preview"></div>
+            <div id="staged-record-photos-list" class="photo-grid-preview"></div>
           </div>
         </div>
 
@@ -371,7 +371,7 @@
           <!-- 編輯零件時既有圖片管理 -->
           <div id="existing-part-photos-group" class="form-group hidden">
             <label>已儲存零件照片（點擊 ✕ 可移除）</label>
-            <div id="existing-part-photos-list" class="photo-Grid-preview"></div>
+            <div id="existing-part-photos-list" class="photo-grid-preview"></div>
           </div>
 
           <!-- 零件圖片上傳（支援多張） -->
@@ -382,7 +382,7 @@
               <span class="upload-dropzone-icon" data-icon="camera" data-size="28"></span>
               <span class="upload-dropzone-text">點擊上傳零件照片或料號標籤 (可多選)</span>
             </label>
-            <div id="staged-part-photos-list" class="photo-Grid-preview"></div>
+            <div id="staged-part-photos-list" class="photo-grid-preview"></div>
           </div>
         </div>
 
@@ -701,7 +701,7 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- 模組化 ES6 JavaScript 入口 -->
-  <script type="module" src="/static/js/main.js?v=19"></script>
+  <script type="module" src="/static/js/main.js?v=20"></script>
   <script type="module">
     // 靜態 HTML 中的 [data-icon] 佔位 → 內嵌 Lucide SVG
     import { icon } from "/static/js/icons.js";
