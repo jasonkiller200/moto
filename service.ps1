@@ -1,20 +1,21 @@
-<#
+﻿<#
 .SYNOPSIS
     Moto Garage Maintenance System - Background Service & Auto-Start Manager (service.ps1)
 
 .DESCRIPTION
     Commands:
-      .\service.ps1 install    Register Windows logon auto-start and start background service
-      .\service.ps1 uninstall  Remove Windows auto-start and stop background service
-      .\service.ps1 start      Start background service (windowless via pythonw.exe)
-      .\service.ps1 stop       Stop background service
-      .\service.ps1 restart    Restart background service
-      .\service.ps1 status     Show auto-start status, running PID, port 8599, and recent logs
+      .\service.ps1 install    Register Windows logon auto-start (with watchdog) and start background service
+      .\service.ps1 uninstall  Remove Windows auto-start and stop background service + watchdog
+      .\service.ps1 start      Start background service (windowless via pythonw.exe) — 手動啟動，不含 watchdog
+      .\service.ps1 stop       Stop background service + watchdog（完全停止；要再啟動用 start 或 install）
+      .\service.ps1 restart    Restart background service（若已註冊自動啟動，會恢復 watchdog）
+      .\service.ps1 status     Show auto-start / service / watchdog status, port 8599, and recent logs
+      .\service.ps1 watch      運行 watchdog：每 15 秒檢查服務，停掉就自動重啟（自動啟動會註冊此指令）
 #>
 
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("install", "uninstall", "start", "stop", "restart", "status")]
+    [ValidateSet("install", "uninstall", "start", "stop", "restart", "status", "watch")]
     [string]$Action = "status"
 )
 
@@ -25,20 +26,38 @@ $RunScript  = Join-Path $ProjectDir "run.py"
 $PidFile    = Join-Path $ProjectDir "server.pid"
 $LogFile    = Join-Path $ProjectDir "server.log"
 $Port       = 8599
+$WatchInterval = 15   # watchdog 檢查間隔（秒）
 
 $RunRegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 $RegName    = "MotoGarageService"
 $TaskName   = "MotoGarageService"
 
+# 自動啟動指令：隱藏視窗執行 watchdog（服務當掉會自動重啟）
+$WatchCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $ProjectDir + '\service.ps1" watch'
+
 function Get-ListeningPid {
-    $lines = netstat -ano | Select-String "0\.0\.0\.0:$Port\s+.*\s+(\d+)\s*$"
-    foreach ($m in $lines) {
-        $foundPid = [int]$m.Matches[0].Groups[1].Value
-        if ($foundPid -gt 0) {
-            return $foundPid
-        }
-    }
+    # 直接用 NetTCPIP cmdlet 取 port 的 owning process，不再解析 netstat 文字輸出（格式較穩）
+    $conn = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($conn) { return $conn.OwningProcess }
     return $null
+}
+
+function Get-LanIp {
+    # 動態取得本機 LAN IPv4（排除迴圈 / APIPA），避免硬編碼 IP
+    $ip = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
+        Select-Object -First 1 -ExpandProperty IPAddress
+    return $ip
+}
+
+function Get-WatchdogProcess {
+    # 辨識 watchdog：本專案目錄下執行 "service.ps1 watch" 的 PowerShell 程序
+    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'pwsh.exe'" -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.CommandLine -and
+            $_.CommandLine -match [regex]::Escape("$ProjectDir\service.ps1") -and
+            $_.CommandLine -match '\bwatch\b'
+        }
 }
 
 function Get-ServiceProcess {
@@ -86,13 +105,69 @@ function Start-MotoService {
     if ($proc) {
         Write-Host "[OK] MotoGarage background service started! (PID: $($proc.Id))" -ForegroundColor Green
         Write-Host "     Local URL : http://localhost:$Port" -ForegroundColor Cyan
-        Write-Host "     LAN URL   : http://192.168.50.171:$Port" -ForegroundColor Cyan
+        $lanIp = Get-LanIp
+        if ($lanIp) {
+            Write-Host "     LAN URL   : http://${lanIp}:${Port}" -ForegroundColor Cyan
+        }
     } else {
         Write-Host "[WARN] Start command issued. Check log file: $LogFile" -ForegroundColor Yellow
     }
 }
 
+function Stop-MotoWatchdog {
+    $wd = Get-WatchdogProcess
+    if ($wd) {
+        $pids = ($wd | ForEach-Object { $_.ProcessId }) -join ', '
+        foreach ($p in $wd) {
+            Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+        Write-Host "[OK] Stopped watchdog (PID: $pids)." -ForegroundColor Green
+    }
+}
+
+function Start-MotoWatchdog {
+    $existing = Get-WatchdogProcess
+    if ($existing) {
+        Write-Host "[OK] Watchdog is already running (PID: $(($existing | ForEach-Object { $_.ProcessId }) -join ', '))." -ForegroundColor Green
+        return
+    }
+    $null = Start-Process -FilePath "powershell.exe" -ArgumentList @(
+        "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+        "-File", (Join-Path $ProjectDir "service.ps1"), "watch"
+    ) -WindowStyle Hidden
+    Start-Sleep -Seconds 2
+    $wd = Get-WatchdogProcess
+    if ($wd) {
+        Write-Host "[OK] Watchdog started (PID: $(($wd | ForEach-Object { $_.ProcessId }) -join ', '))." -ForegroundColor Green
+    } else {
+        Write-Host "[WARN] Watchdog start failed. Run .\service.ps1 status to check." -ForegroundColor Yellow
+    }
+}
+
+function Watch-MotoService {
+    Write-Host "[WATCH] Watchdog running: checks every $WatchInterval s, auto-restarts if service is down (Ctrl+C to exit)." -ForegroundColor Cyan
+    while ($true) {
+        $proc = Get-ServiceProcess
+        if (-not $proc) {
+            if (Get-ListeningPid) {
+                # port 被「其他」程序佔用 → 別重複啟動（避免 crash loop）
+                Write-Host "[WATCH] $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') Port $Port held by another process; skipping restart." -ForegroundColor Yellow
+            } else {
+                Write-Host "[WATCH] $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') Service not running, restarting..." -ForegroundColor Yellow
+                try {
+                    Start-MotoService
+                } catch {
+                    Write-Host "[WATCH] Restart failed: $_ (will retry next round)" -ForegroundColor Red
+                }
+            }
+        }
+        Start-Sleep -Seconds $WatchInterval
+    }
+}
+
 function Stop-MotoService {
+    # 先停 watchdog，避免它把我們正在停的服務又自動重啟
+    Stop-MotoWatchdog
     $proc = Get-ServiceProcess
     if (-not $proc) {
         Write-Host "[INFO] MotoGarage service is not running." -ForegroundColor Gray
@@ -111,12 +186,12 @@ function Stop-MotoService {
 }
 
 function Install-AutoStart {
-    $cmdValue = "$PythonwExe $RunScript"
+    Set-ItemProperty -Path $RunRegPath -Name $RegName -Value $WatchCmd -Type String
+    Write-Host "[OK] Registered Windows Auto-Start (with watchdog): HKCU Run -> $RegName" -ForegroundColor Green
+    Write-Host "     Command : $WatchCmd" -ForegroundColor Gray
 
-    Set-ItemProperty -Path $RunRegPath -Name $RegName -Value $cmdValue -Type String
-    Write-Host "[OK] Registered Windows Auto-Start in Registry (HKCU Run -> $RegName)" -ForegroundColor Green
-
-    Start-MotoService
+    # 立即啟動 watchdog（它會馬上把服務拉起）
+    Start-MotoWatchdog
 }
 
 function Uninstall-AutoStart {
@@ -133,6 +208,7 @@ function Uninstall-AutoStart {
 
 function Show-Status {
     $proc = Get-ServiceProcess
+    $wd = Get-WatchdogProcess
     $prop = Get-ItemProperty -Path $RunRegPath -Name $RegName -ErrorAction SilentlyContinue
     $regVal = if ($null -ne $prop) { $prop.$RegName } else { $null }
 
@@ -150,9 +226,17 @@ function Show-Status {
     if ($proc) {
         Write-Host " Service    : RUNNING" -ForegroundColor Green
         Write-Host " Process    : PID $($proc.Id) ($($proc.ProcessName))" -ForegroundColor Gray
-        Write-Host " URL        : http://localhost:$Port (LAN: http://192.168.50.171:$Port)" -ForegroundColor Cyan
+        $lanIp = Get-LanIp
+        $lanPart = if ($lanIp) { " (LAN: http://${lanIp}:${Port})" } else { "" }
+        Write-Host " URL        : http://localhost:$Port$lanPart" -ForegroundColor Cyan
     } else {
         Write-Host " Service    : STOPPED" -ForegroundColor Red
+    }
+
+    if ($wd) {
+        Write-Host " Watchdog   : RUNNING (PID $(($wd | ForEach-Object { $_.ProcessId }) -join ', '))" -ForegroundColor Green
+    } else {
+        Write-Host " Watchdog   : STOPPED" -ForegroundColor Gray
     }
 
     if (Test-Path $LogFile) {
@@ -168,6 +252,15 @@ switch ($Action) {
     "uninstall" { Uninstall-AutoStart }
     "start"     { Start-MotoService }
     "stop"      { Stop-MotoService }
-    "restart"   { Stop-MotoService; Start-MotoService }
+    "restart"   {
+        Stop-MotoService
+        $reg = Get-ItemProperty -Path $RunRegPath -Name $RegName -ErrorAction SilentlyContinue
+        if ($null -ne $reg) {
+            Start-MotoWatchdog   # 已註冊自動啟動 → 恢復 watchdog（它會把服務拉起）
+        } else {
+            Start-MotoService
+        }
+    }
     "status"    { Show-Status }
+    "watch"     { Watch-MotoService }
 }
