@@ -53,6 +53,11 @@
   padding: 6px 12px;
 }
 
+.btn-xs {
+  font-size: 0.74rem;
+  padding: 4px 10px;
+}
+
 .btn-block {
   width: 100%;
   padding: 11px 16px;

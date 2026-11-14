@@ -1,8 +1,4 @@
 /* ==================== Responsive Breakpoints ==================== */
-.mobile-only {
-  display: none;
-}
-
 @media (max-width: 1024px) {
   .kpi-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -10,10 +6,6 @@
 
   .vehicle-mgmt-grid {
     grid-template-columns: 1fr;
-  }
-
-  .mobile-only {
-    display: inline-flex;
   }
 }
 

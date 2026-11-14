@@ -57,6 +57,10 @@
   font-size: 1.25rem;
 }
 
+.ai-fab-label {
+  white-space: nowrap;
+}
+
 .ai-drawer-backdrop {
   position: fixed;
   inset: 0;
