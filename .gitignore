@@ -14,6 +14,7 @@ garage_maintenance.db-journal
 garage_maintenance.db-wal
 garage_maintenance.db-shm
 maintenance_media/
+backups/
 
 # Background service logs & PID
 server.log*

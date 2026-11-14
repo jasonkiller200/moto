@@ -25,6 +25,14 @@
 - **每車統計 KPI 與篩選搜尋**：
   - 即時顯示每輛車的「累計保養次數」、「累計保養花費」、「最近保養里程」與「常用原廠零件數」。
   - 支援依保養項目分類篩選與關鍵字即時搜尋（自動計算篩選後花費小計）。
+- **AI 維修助手（🤖 右側抽屜式面板）**：
+  - 接 Google Antigravity SDK，可對話詢問該車保養歷史、到期提醒與一般維修問題。
+  - 支援多組對話串（每車獨立）、上傳照片附件、工具呼叫（查詢車庫履歷／零件庫）與 Markdown 回覆渲染。
+  - 每車可獨立切換 AI 引擎與模型；對話紀錄落 SQLite（`ai_sessions` / `ai_messages`），重啟不丟失。
+- **一鍵備份與還原**：
+  - 頂欄「備份」按鈕：以 SQLite online backup 複製資料庫＋打包全部照片為時間戳 zip，保留最近 10 份（`backups/`）。
+  - 還原：以備份包內的 `garage_maintenance.db` 與 `maintenance_media/` 覆蓋專案根目錄同名檔案後重啟服務即可。
+- **可列印保養履歷單**：履歷工具列「列印履歷」開啟 `print_record.html` 新分頁，供交車／交接時印出。
 
 ---
 
@@ -72,10 +80,11 @@ uv pip install -r requirements.txt
 
 | 位置 | 內容 |
 |------|------|
-| `garage_maintenance.db` | SQLite 資料庫，含 `vehicles`（車輛主檔）、`records`（保養紀錄，支援多張照片 JSON 清單）與 `parts`（車輛常用原廠零件庫）三張表 |
-| `maintenance_media/` | 上傳的保養憑證與原廠零件照片（檔名自動消毒與防撞名去重） |
+| `garage_maintenance.db` | SQLite 資料庫，含 `vehicles`（車輛主檔）、`records`（保養紀錄，支援多張照片 JSON 清單）、`parts`（原廠零件庫）、`ai_sessions` / `ai_messages`（AI 對話）等表 |
+| `maintenance_media/` | 上傳的保養憑證、原廠零件與 AI 對話附件照片（檔名自動消毒與防撞名去重） |
+| `backups/` | 一鍵備份產生的 zip（自動保留最近 10 份） |
 
-備份時只需複製 `garage_maintenance.db` 與 `maintenance_media/` 即可。啟動時 `init_db()` 會自動將舊版單張照片字串無痛遷移為多張照片 JSON 格式。
+備份時只需複製 `garage_maintenance.db` 與 `maintenance_media/` 即可（或使用頂欄「備份」按鈕產出 zip）。還原時以備份包內的同名檔案覆蓋專案根目錄後重啟服務。啟動時 `init_db()` 會自動將舊版單張照片字串無痛遷移為多張照片 JSON 格式。
 
 ---
 
@@ -94,12 +103,15 @@ app/
 ├── controllers/             Controller 層：業務邏輯、表單驗證、多檔照片寫入與磁碟清理
 │   ├── record_controller.py 保養紀錄新增/編輯/刪除、多張照片保存與舊檔清理
 │   ├── part_controller.py   原廠零件新增/編輯/刪除、零件圖片保存與清理
-│   └── vehicle_controller.py 車輛新增/設定修改/刪除（含該車紀錄、零件與所有圖片清理）
+│   ├── vehicle_controller.py 車輛新增/設定修改/刪除（含該車紀錄、零件、AI 對話與所有圖片清理）
+│   ├── ai_controller.py     AI 維修助手：SDK 對接、對話串 CRUD、附件、引擎設定與異步任務
+│   └── backup_controller.py 一鍵備份（SQLite online backup + 媒體 zip）、舊備份清理
 ├── views/                   View 層（Flask Blueprints）：頁面路由與 RESTful JSON API
 │   ├── page_routes.py       首頁渲染 (/)、媒體檔案路由 (/media/<filename>)、內建 SVG Favicon
-│   └── api_routes.py        /api/bootstrap、/api/vehicles、/api/records、/api/parts 等端點
+│   └── api_routes.py        /api/bootstrap、/api/vehicles、/api/records、/api/parts、/api/ai、/api/backup 等端點
 ├── templates/
-│   └── index.html           主頁面 HTML5 結構（含保養表單、履歷表、零件庫卡片、燈箱與管理彈窗）
+│   ├── index.html           主頁面 HTML5 結構（含保養表單、履歷表、零件庫卡片、燈箱與管理彈窗）
+│   └── print_record.html    可列印保養履歷單（/api/vehicles/<id>/print 開啟）
 └── static/
     ├── css/                 模組化 CSS（index.html 依序載入，cascade 順序 = 檔案順序）
     │   ├── fonts.css        自架字型 @font-face（Inter & JetBrains Mono woff2）
@@ -120,6 +132,7 @@ app/
             ├── recordList.js   保養履歷明細表与篩選搜尋
             ├── partLibrary.js  常用原廠零件庫卡片牆與新增/編輯彈窗
             ├── vehicleModal.js 車輛管理彈窗（新增/改設定/刪除）
+            ├── aiAssistant.js  AI 維修助手面板（對話串、Markdown 渲染、附件上傳）
             ├── lightbox.js     全螢幕多圖輪播燈箱
             └── toast.js        Toast 訊息通知與工具函式
 ```
