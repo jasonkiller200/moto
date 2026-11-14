@@ -1182,10 +1182,44 @@ class AiController:
             return None
         if not row:
             return None
+        # 記憶體已清掉但 DB 顯示完成：從該 session 重建結果，
+        # 避免前端因 result=None 一直輪詢到逾時
+        result = cls._reconstruct_job_result(row["session_id"]) if row["status"] == "done" else None
         return {
             "job_id": job_id,
             "session_id": row["session_id"],
             "status": row["status"],
-            "result": None,
+            "result": result,
             "error": row["error"] or "",
+        }
+
+    @staticmethod
+    def _reconstruct_job_result(session_id: int) -> dict[str, Any] | None:
+        """從 DB 重建已完成 job 的結果（該 session 最後一則 assistant 訊息）。"""
+        try:
+            with db() as conn:
+                sess = conn.execute(
+                    "SELECT sdk_conversation_id FROM ai_sessions WHERE id = ?", (int(session_id),)
+                ).fetchone()
+                msg = conn.execute(
+                    "SELECT content, tool_calls FROM ai_messages "
+                    "WHERE session_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1",
+                    (int(session_id),),
+                ).fetchone()
+        except Exception:
+            logger.exception("AI job 結果重建失敗 (session_id=%s)", session_id)
+            return None
+        if not msg:
+            return None
+        try:
+            tools = json.loads(msg["tool_calls"] or "[]")
+        except (TypeError, ValueError):
+            tools = []
+        return {
+            "reply": msg["content"] or "",
+            "conversation_id": (sess["sdk_conversation_id"] if sess else None) or None,
+            "engine": "sdk",
+            "engine_label": "Antigravity SDK",
+            "tool_calls": tools,
+            "session_id": int(session_id),
         }
