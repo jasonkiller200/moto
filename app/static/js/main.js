@@ -211,12 +211,13 @@ function renderDueChips() {
 }
 
 function renderKpiStats() {
-  const { total_records, total_cost, latest_odometer, total_parts } = state.stats;
+  const { total_records, total_cost, last_maintenance_odometer, total_parts } = state.stats;
   document.getElementById("kpi-records-count").textContent = `${total_records} 次`;
   document.getElementById("kpi-total-cost").textContent = `$ ${Number(total_cost || 0).toLocaleString("zh-TW", {
     maximumFractionDigits: 1,
   })} 元`;
-  document.getElementById("kpi-latest-odometer").textContent = `${Number(latest_odometer || 0).toLocaleString()} km`;
+  // KPI「最近保養里程」= 最近一次保養紀錄的里程（非目前里程）
+  document.getElementById("kpi-latest-odometer").textContent = `${Number(last_maintenance_odometer || 0).toLocaleString()} km`;
   document.getElementById("kpi-parts-count").textContent = `${total_parts} 項`;
   document.getElementById("subtab-parts-badge").textContent = String(total_parts);
 }
@@ -251,7 +252,7 @@ async function loadActiveVehicleDashboard(resetFormValues = true) {
     state.records = data.records || [];
     state.parts = data.parts || [];
     state.dueItems = data.due_items || [];
-    state.stats = data.stats || { total_records: 0, total_cost: 0, latest_odometer: 0, total_parts: 0 };
+    state.stats = data.stats || { total_records: 0, total_cost: 0, latest_odometer: 0, last_maintenance_odometer: 0, total_parts: 0 };
 
     const idx = state.vehicles.findIndex((v) => v.id === data.vehicle.id);
     if (idx !== -1) {

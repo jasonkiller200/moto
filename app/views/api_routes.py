@@ -159,8 +159,9 @@ def vehicle_dashboard(vehicle_id: int):
 
     records = RecordModel.for_vehicle(vehicle_id)
     parts = PartModel.for_vehicle(vehicle_id)
-    # 目前里程 = max(最近保養紀錄里程, 車輛手動維護的目前里程)
-    latest_odo = max(RecordModel.latest_odometer(vehicle_id) or 0, vehicle.current_odometer or 0)
+    last_maint_odo = RecordModel.latest_odometer(vehicle_id) or 0
+    # 目前里程 = max(最近保養紀錄里程, 車輛手動維護的目前里程)；供到期提醒計算與 AI 語境使用
+    latest_odo = max(last_maint_odo, vehicle.current_odometer or 0)
     total_cost = sum(r.cost for r in records)
     due_items = compute_due_items(records, vehicle.maintenance_rules, latest_odo)
 
@@ -172,6 +173,8 @@ def vehicle_dashboard(vehicle_id: int):
             "total_records": len(records),
             "total_cost": round(total_cost, 1),
             "latest_odometer": latest_odo,
+            # 最近一次保養紀錄的里程（KPI「最近保養里程」專用；與目前里程區分）
+            "last_maintenance_odometer": last_maint_odo,
             "total_parts": len(parts),
         },
         "due_items": due_items,

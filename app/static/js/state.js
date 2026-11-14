@@ -15,6 +15,7 @@ export const state = {
     total_records: 0,
     total_cost: 0,
     latest_odometer: 0,
+    last_maintenance_odometer: 0,
     total_parts: 0,
   },
 
