@@ -157,13 +157,17 @@ def vehicle_dashboard(vehicle_id: int):
     if not vehicle:
         return jsonify({"error": "找不到該車輛"}), 404
 
-    records = RecordModel.for_vehicle(vehicle_id)
-    parts = PartModel.for_vehicle(vehicle_id)
-    last_maint_odo = RecordModel.latest_odometer(vehicle_id) or 0
-    # 目前里程 = max(最近保養紀錄里程, 車輛手動維護的目前里程)；供到期提醒計算與 AI 語境使用
-    latest_odo = max(last_maint_odo, vehicle.current_odometer or 0)
-    total_cost = sum(r.cost for r in records)
-    due_items = compute_due_items(records, vehicle.maintenance_rules, latest_odo)
+    try:
+        records = RecordModel.for_vehicle(vehicle_id)
+        parts = PartModel.for_vehicle(vehicle_id)
+        # for_vehicle 已依里程降冪排序，首筆即最大里程，免再查一次 MAX(odometer)
+        last_maint_odo = records[0].odometer if records else 0
+        # 目前里程 = max(最近保養紀錄里程, 車輛手動維護的目前里程)；供到期提醒計算與 AI 語境使用
+        latest_odo = max(last_maint_odo, vehicle.current_odometer or 0)
+        total_cost = sum(r.cost for r in records)
+        due_items = compute_due_items(records, vehicle.maintenance_rules, latest_odo)
+    except Exception as e:
+        return jsonify({"error": f"載入儀表板失敗：{e}"}), 500
 
     return jsonify({
         "vehicle": vehicle.to_dict(),
