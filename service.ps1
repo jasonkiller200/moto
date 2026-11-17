@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Moto Garage Maintenance System - Background Service & Auto-Start Manager (service.ps1)
 
@@ -52,12 +52,16 @@ function Get-LanIp {
 
 function Get-WatchdogProcess {
     # 辨識 watchdog：本專案目錄下執行 "service.ps1 watch" 的 PowerShell 程序
-    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'pwsh.exe'" -ErrorAction SilentlyContinue |
-        Where-Object {
-            $_.CommandLine -and
-            $_.CommandLine -match [regex]::Escape("$ProjectDir\service.ps1") -and
-            $_.CommandLine -match '\bwatch\b'
-        }
+    try {
+        Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'pwsh.exe'" -ErrorAction Stop |
+            Where-Object {
+                $_.CommandLine -and
+                $_.CommandLine -match [regex]::Escape("$ProjectDir\service.ps1") -and
+                $_.CommandLine -match '\bwatch\b'
+            }
+    } catch {
+        return $null
+    }
 }
 
 function Get-ServiceProcess {
@@ -100,8 +104,13 @@ function Start-MotoService {
     } catch {
         Start-Process -FilePath $PythonwExe -ArgumentList $RunScript -WorkingDirectory $ProjectDir
     }
-    Start-Sleep -Seconds 2
-    $proc = Get-ServiceProcess
+    # 輪詢等待服務啟動完成（最多等 8 秒），避免 Flask 載入耗時（約 4~6 秒）而誤報 [WARN]
+    $proc = $null
+    for ($i = 0; $i -lt 16; $i++) {
+        Start-Sleep -Milliseconds 500
+        $proc = Get-ServiceProcess
+        if ($proc) { break }
+    }
     if ($proc) {
         Write-Host "[OK] MotoGarage background service started! (PID: $($proc.Id))" -ForegroundColor Green
         Write-Host "     Local URL : http://localhost:$Port" -ForegroundColor Cyan
