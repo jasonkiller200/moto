@@ -16,7 +16,7 @@ from ..controllers import (
     RecordController,
     VehicleController,
 )
-from ..models import PartModel, RecordModel, VehicleModel, compute_due_items
+from ..models import PartModel, RecordModel, VehicleModel, compute_due_items, inspection_status
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -65,6 +65,9 @@ def create_vehicle():
     engine_number = payload.get("engine_number", "")
     manufacture_date = payload.get("manufacture_date", "")
     issue_date = payload.get("issue_date", "")
+    first_reg_date = payload.get("first_reg_date", "")
+    last_inspect_date = payload.get("last_inspect_date", "")
+    cc = payload.get("cc", 0)
 
     vid, err = VehicleController.add(
         name=name,
@@ -74,6 +77,9 @@ def create_vehicle():
         engine_number=engine_number,
         manufacture_date=manufacture_date,
         issue_date=issue_date,
+        first_reg_date=first_reg_date,
+        last_inspect_date=last_inspect_date,
+        cc=cc,
     )
     if err:
         return jsonify({"error": err}), 400
@@ -95,6 +101,9 @@ def update_vehicle(vehicle_id: int):
     engine_number = payload.get("engine_number")
     manufacture_date = payload.get("manufacture_date")
     issue_date = payload.get("issue_date")
+    first_reg_date = payload.get("first_reg_date")
+    last_inspect_date = payload.get("last_inspect_date")
+    cc = payload.get("cc")
     maintenance_rules = payload.get("maintenance_rules")
 
     if isinstance(category_list, str):
@@ -110,6 +119,9 @@ def update_vehicle(vehicle_id: int):
         engine_number=engine_number,
         manufacture_date=manufacture_date,
         issue_date=issue_date,
+        first_reg_date=first_reg_date,
+        last_inspect_date=last_inspect_date,
+        cc=cc,
         maintenance_rules=maintenance_rules,
     )
     if err:
@@ -182,6 +194,15 @@ def vehicle_dashboard(vehicle_id: int):
             "total_parts": len(parts),
         },
         "due_items": due_items,
+        # 定期檢驗（車檢）到期狀態：依道路交通安全規則第 44 條（滿 5 年起車檢，10 年以上每半年；
+        # ≤250cc 機車僅 EPA 排氣檢驗每年）；初登記日留空時以發照日期為車齡基準；兩者皆空為 null（前端不顯示）
+        "inspection": inspection_status(
+            vehicle.first_reg_date,
+            vehicle.last_inspect_date,
+            vehicle.type,
+            issue_date=vehicle.issue_date,
+            cc=vehicle.cc,
+        ),
     })
 
 

@@ -1,6 +1,7 @@
 /**
  * 車輛管理 Modal 元件（新增車輛、修改設定、刪除車輛）
- * 支援欄位：車輛名稱、車種、車牌號碼、引擎號碼、出廠年月、發照日期、保養項目清單、預設油品規格、齒輪油
+ * 支援欄位：車輛名稱、車種、車牌號碼、引擎號碼、出廠年月、發照日期、初登記日、最近車檢完成日、
+ * 排氣量（cc）、保養項目清單、預設油品規格、齒輪油
  */
 
 import { api } from "../api.js";
@@ -51,14 +52,19 @@ export function initVehicleModal({ onVehiclesChanged }) {
   // 登記焦點管理：開啟移焦點、Esc 關閉、關閉還原焦點
   registerModal(document.getElementById("vehicle-modal"), closeVehicleModal);
 
-  // 新增車輛：車種切換時控制齒輪油勾選框
+  // 新增車輛：車種切換時控制齒輪油勾選框與排氣量欄位
   const addTypeSelect = document.getElementById("vm-add-type");
   const addGearCheckbox = document.getElementById("vm-add-gear");
+  const addCcInput = document.getElementById("vm-add-cc");
   addTypeSelect?.addEventListener("change", () => {
     const isScooter = addTypeSelect.value === "機車";
     addGearCheckbox.disabled = !isScooter;
     if (!isScooter) addGearCheckbox.checked = false;
     else addGearCheckbox.checked = true;
+    if (addCcInput) {
+      addCcInput.disabled = !isScooter;
+      if (!isScooter) addCcInput.value = "";
+    }
   });
 
   // 修改設定：切換選擇的車輛時即時同步表單欄位
@@ -77,6 +83,10 @@ export function initVehicleModal({ onVehiclesChanged }) {
     const engineNumber = document.getElementById("vm-add-engine")?.value.trim() || "";
     const manufactureDate = document.getElementById("vm-add-mfg-date")?.value.trim() || "";
     const issueDate = document.getElementById("vm-add-issue-date")?.value.trim() || "";
+    const firstRegDate = document.getElementById("vm-add-reg-date")?.value.trim() || "";
+    const lastInspectDate = document.getElementById("vm-add-inspect-date")?.value.trim() || "";
+    const ccRaw = document.getElementById("vm-add-cc")?.value.trim() || "";
+    const cc = Math.max(0, parseInt(ccRaw, 10) || 0);
 
     if (!name) {
       showToast("請輸入車輛名稱", "error");
@@ -92,6 +102,9 @@ export function initVehicleModal({ onVehiclesChanged }) {
         engine_number: engineNumber,
         manufacture_date: manufactureDate,
         issue_date: issueDate,
+        first_reg_date: firstRegDate,
+        last_inspect_date: lastInspectDate,
+        cc,
       });
       showToast(res.message || "已新增車輛", "success");
       document.getElementById("vm-add-name").value = "";
@@ -99,6 +112,9 @@ export function initVehicleModal({ onVehiclesChanged }) {
       if (document.getElementById("vm-add-engine")) document.getElementById("vm-add-engine").value = "";
       if (document.getElementById("vm-add-mfg-date")) document.getElementById("vm-add-mfg-date").value = "";
       if (document.getElementById("vm-add-issue-date")) document.getElementById("vm-add-issue-date").value = "";
+      if (document.getElementById("vm-add-reg-date")) document.getElementById("vm-add-reg-date").value = "";
+      if (document.getElementById("vm-add-inspect-date")) document.getElementById("vm-add-inspect-date").value = "";
+      if (document.getElementById("vm-add-cc")) document.getElementById("vm-add-cc").value = "";
 
       if (onVehiclesChangedCallback) {
         await onVehiclesChangedCallback(res.vehicle?.id);
@@ -118,6 +134,10 @@ export function initVehicleModal({ onVehiclesChanged }) {
     const engineNumber = document.getElementById("vm-edit-engine")?.value.trim() || "";
     const manufactureDate = document.getElementById("vm-edit-mfg-date")?.value.trim() || "";
     const issueDate = document.getElementById("vm-edit-issue-date")?.value.trim() || "";
+    const firstRegDate = document.getElementById("vm-edit-reg-date")?.value.trim() || "";
+    const lastInspectDate = document.getElementById("vm-edit-inspect-date")?.value.trim() || "";
+    const ccRaw = document.getElementById("vm-edit-cc")?.value.trim() || "";
+    const cc = Math.max(0, parseInt(ccRaw, 10) || 0);
     const catsRaw = document.getElementById("vm-edit-cats").value;
     const spec = document.getElementById("vm-edit-spec").value.trim();
     const hasGearOil = document.getElementById("vm-edit-gear").checked;
@@ -138,6 +158,9 @@ export function initVehicleModal({ onVehiclesChanged }) {
         engine_number: engineNumber,
         manufacture_date: manufactureDate,
         issue_date: issueDate,
+        first_reg_date: firstRegDate,
+        last_inspect_date: lastInspectDate,
+        cc,
         maintenance_rules: parseIntervalsText(intervalsRaw),
       });
       showToast(res.message || "已更新設定", "success");
@@ -220,6 +243,17 @@ function populateEditVehicleFields(vehicleId) {
   }
   if (document.getElementById("vm-edit-issue-date")) {
     document.getElementById("vm-edit-issue-date").value = v.issue_date || "";
+  }
+  if (document.getElementById("vm-edit-reg-date")) {
+    document.getElementById("vm-edit-reg-date").value = v.first_reg_date || "";
+  }
+  if (document.getElementById("vm-edit-inspect-date")) {
+    document.getElementById("vm-edit-inspect-date").value = v.last_inspect_date || "";
+  }
+  const ccEl = document.getElementById("vm-edit-cc");
+  if (ccEl) {
+    ccEl.value = v.cc ? String(v.cc) : "";
+    ccEl.disabled = v.type !== "機車";
   }
   document.getElementById("vm-edit-cats").value = (v.category_list || []).join("\n");
   document.getElementById("vm-edit-spec").value = v.default_spec || "";

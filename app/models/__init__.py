@@ -3,6 +3,7 @@ from .database import db, init_db, parse_photo_list, dump_photo_list, get_settin
 from .vehicle import Vehicle, VehicleModel
 from .record import Record, RecordModel, compute_due_items
 from .part import Part, PartModel
+from .inspection import inspection_status, parse_date
 
 __all__ = [
     "db",
@@ -18,4 +19,6 @@ __all__ = [
     "compute_due_items",
     "Part",
     "PartModel",
+    "inspection_status",
+    "parse_date",
 ]

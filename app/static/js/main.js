@@ -184,14 +184,7 @@ function renderDueChips() {
   if (!el) return;
 
   const items = state.dueItems || [];
-  if (!items.length) {
-    el.innerHTML = "";
-    el.classList.add("hidden");
-    return;
-  }
-  el.classList.remove("hidden");
-
-  el.innerHTML = items
+  const chips = items
     .map((it) => {
       const statusIcon =
         it.status === "overdue" ? icon("alert", 14) : it.status === "soon" ? icon("clock", 14) : icon("check", 14);
@@ -209,8 +202,32 @@ function renderDueChips() {
           ${statusIcon} ${escapeHtml(it.category)}：${escapeHtml(parts.join("・"))}（${statusText}）
         </button>
       `;
-    })
-    .join("");
+    });
+
+  // 定期檢驗到期 chip：依道路交通安全規則第 44 條現行規定（滿 5 年起每年車檢、10 年以上每半年；
+  // ≤250cc 機車無定期車檢，僅 EPA 排氣檢驗滿 5 年每年），未填初登記日時後端回傳 null 不顯示
+  const insp = state.inspection;
+  if (insp) {
+    const statusIcon =
+      insp.status === "overdue" ? icon("alert", 14) : insp.status === "soon" ? icon("clock", 14) : icon("check", 14);
+    const statusText = insp.status === "overdue" ? "已到期" : insp.status === "soon" ? "快到期" : "正常";
+    const leftText = insp.days_left < 0 ? `已逾 ${Math.abs(insp.days_left)} 天` : `距到期 ${insp.days_left} 天`;
+    const kindLabel = insp.kind === "排氣檢驗" ? "排氣檢驗" : "定期車檢";
+    chips.push(`
+      <button type="button" class="due-chip due-chip-${insp.status}" id="due-chip-inspection"
+        title="依道路交通安全規則第 44 條計算（滿 5 年起每年車檢、10 年以上每半年；≤250cc 機車滿 5 年每年排氣檢驗）— 點擊到車輛管理更新最近車檢完成日">
+        ${statusIcon} ${kindLabel}：${escapeHtml(insp.due_date)} 到期（${leftText}，${statusText}）
+      </button>
+    `);
+  }
+
+  if (!chips.length) {
+    el.innerHTML = "";
+    el.classList.add("hidden");
+    return;
+  }
+  el.classList.remove("hidden");
+  el.innerHTML = chips.join("");
 
   el.querySelectorAll("[data-due-cat]").forEach((chip) => {
     chip.addEventListener("click", () => {
@@ -223,6 +240,9 @@ function renderDueChips() {
       }
     });
   });
+
+  // 車檢 chip：點擊開啟車輛管理（更新「最近車檢完成日」即可刷新到期日）
+  document.getElementById("due-chip-inspection")?.addEventListener("click", () => openVehicleModal());
 }
 
 function renderKpiStats() {
@@ -268,6 +288,7 @@ async function loadActiveVehicleDashboard(resetFormValues = true) {
     state.records = data.records || [];
     state.parts = data.parts || [];
     state.dueItems = data.due_items || [];
+    state.inspection = data.inspection || null;
     state.stats = data.stats || { total_records: 0, total_cost: 0, latest_odometer: 0, last_maintenance_odometer: 0, total_parts: 0 };
 
     const idx = state.vehicles.findIndex((v) => v.id === data.vehicle.id);

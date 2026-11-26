@@ -5,6 +5,14 @@ from dataclasses import dataclass, field
 from .database import db, parse_photo_list
 
 
+def _parse_cc(cc) -> int:
+    """排氣量（cc）解析：空 / 非數字 / 負值 → 0（未填）。"""
+    try:
+        return max(0, int(cc))
+    except (TypeError, ValueError):
+        return 0
+
+
 @dataclass
 class Vehicle:
     id: int
@@ -17,6 +25,12 @@ class Vehicle:
     engine_number: str = ""
     manufacture_date: str = ""
     issue_date: str = ""
+    # 初登記日（車籍）：定期檢驗（車檢）到期計算的基準日
+    first_reg_date: str = ""
+    # 最近一次車檢完成日：有值時下次到期以此為錨點，無值時回退到初登記日首檢時程
+    last_inspect_date: str = ""
+    # 排氣量（cc）：機車 250cc 上下車檢分流用（0 = 未填，視為 >250cc 車檢時程）
+    cc: int = 0
     maintenance_rules: dict = field(default_factory=dict)
     # 目前里程（可獨立於保養紀錄隨時更新；提醒計算取 max(此值, 最近紀錄里程)）
     current_odometer: int = 0
@@ -33,6 +47,9 @@ class Vehicle:
             "engine_number": self.engine_number,
             "manufacture_date": self.manufacture_date,
             "issue_date": self.issue_date,
+            "first_reg_date": self.first_reg_date,
+            "last_inspect_date": self.last_inspect_date,
+            "cc": int(self.cc or 0),
             "maintenance_rules": dict(self.maintenance_rules),
             "current_odometer": int(self.current_odometer or 0),
         }
@@ -84,6 +101,9 @@ def _row_to_vehicle(row) -> Vehicle:
         engine_number=(row["engine_number"] or "") if "engine_number" in keys else "",
         manufacture_date=(row["manufacture_date"] or "") if "manufacture_date" in keys else "",
         issue_date=(row["issue_date"] or "") if "issue_date" in keys else "",
+        first_reg_date=(row["first_reg_date"] or "") if "first_reg_date" in keys else "",
+        last_inspect_date=(row["last_inspect_date"] or "") if "last_inspect_date" in keys else "",
+        cc=int(row["cc"] or 0) if "cc" in keys else 0,
         maintenance_rules=_parse_maintenance_rules(row["maintenance_rules"]) if "maintenance_rules" in keys else {},
         current_odometer=int(row["current_odometer"] or 0) if "current_odometer" in keys else 0,
     )
@@ -111,6 +131,9 @@ class VehicleModel:
         engine_number: str = "",
         manufacture_date: str = "",
         issue_date: str = "",
+        first_reg_date: str = "",
+        last_inspect_date: str = "",
+        cc: int = 0,
         maintenance_rules: dict | None = None,
     ) -> int:
         from config import CATEGORY_PRESETS, DEFAULT_SPEC, default_maintenance_rules, preset_key
@@ -123,8 +146,8 @@ class VehicleModel:
         with db() as conn:
             cur = conn.execute(
                 "INSERT INTO vehicles "
-                "(name, type, has_gear_oil, category_list, default_spec, license_plate, engine_number, manufacture_date, issue_date, maintenance_rules) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "(name, type, has_gear_oil, category_list, default_spec, license_plate, engine_number, manufacture_date, issue_date, first_reg_date, last_inspect_date, cc, maintenance_rules) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     name,
                     v_type,
@@ -135,6 +158,9 @@ class VehicleModel:
                     (engine_number or "").strip(),
                     (manufacture_date or "").strip(),
                     (issue_date or "").strip(),
+                    (first_reg_date or "").strip(),
+                    (last_inspect_date or "").strip(),
+                    _parse_cc(cc),
                     json.dumps(rules, ensure_ascii=False),
                 ),
             )
@@ -151,6 +177,9 @@ class VehicleModel:
         engine_number: str | None = None,
         manufacture_date: str | None = None,
         issue_date: str | None = None,
+        first_reg_date: str | None = None,
+        last_inspect_date: str | None = None,
+        cc: int | None = None,
         maintenance_rules: dict | None = None,
     ) -> None:
         existing = VehicleModel.get(vehicle_id)
@@ -161,6 +190,9 @@ class VehicleModel:
         final_engine = engine_number.strip() if engine_number is not None else existing.engine_number
         final_mfg = manufacture_date.strip() if manufacture_date is not None else existing.manufacture_date
         final_issue = issue_date.strip() if issue_date is not None else existing.issue_date
+        final_reg = first_reg_date.strip() if first_reg_date is not None else existing.first_reg_date
+        final_inspect = last_inspect_date.strip() if last_inspect_date is not None else existing.last_inspect_date
+        final_cc = _parse_cc(cc) if cc is not None else existing.cc
 
         if maintenance_rules is not None:
             rules_json = json.dumps(maintenance_rules, ensure_ascii=False)
@@ -171,7 +203,7 @@ class VehicleModel:
             if rules_json is not None:
                 conn.execute(
                     "UPDATE vehicles SET name=?, has_gear_oil=?, category_list=?, default_spec=?, "
-                    "license_plate=?, engine_number=?, manufacture_date=?, issue_date=?, maintenance_rules=? WHERE id=?",
+                    "license_plate=?, engine_number=?, manufacture_date=?, issue_date=?, first_reg_date=?, last_inspect_date=?, cc=?, maintenance_rules=? WHERE id=?",
                     (
                         final_name,
                         int(has_gear_oil),
@@ -181,6 +213,9 @@ class VehicleModel:
                         final_engine,
                         final_mfg,
                         final_issue,
+                        final_reg,
+                        final_inspect,
+                        final_cc,
                         rules_json,
                         vehicle_id,
                     ),
@@ -188,7 +223,7 @@ class VehicleModel:
             else:
                 conn.execute(
                     "UPDATE vehicles SET name=?, has_gear_oil=?, category_list=?, default_spec=?, "
-                    "license_plate=?, engine_number=?, manufacture_date=?, issue_date=? WHERE id=?",
+                    "license_plate=?, engine_number=?, manufacture_date=?, issue_date=?, first_reg_date=?, last_inspect_date=?, cc=? WHERE id=?",
                     (
                         final_name,
                         int(has_gear_oil),
@@ -198,6 +233,9 @@ class VehicleModel:
                         final_engine,
                         final_mfg,
                         final_issue,
+                        final_reg,
+                        final_inspect,
+                        final_cc,
                         vehicle_id,
                     ),
                 )

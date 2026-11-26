@@ -456,6 +456,11 @@
                   <input type="text" id="vm-edit-spec" class="form-control" />
                 </div>
               </div>
+              <div class="form-group">
+                <label for="vm-edit-cc">排氣量 cc（機車）</label>
+                <input type="number" id="vm-edit-cc" class="form-control" min="0" step="1" placeholder="例：125" />
+                <small class="form-hint">≤250cc 無定期車檢，僅滿 5 年起每年排氣檢驗；未填視為 >250cc（車檢：5 年內免／5–10 年每年／10 年以上每半年）</small>
+              </div>
               <div class="form-row-2">
                 <div class="form-group">
                   <label for="vm-edit-mfg-date">出廠年月</label>
@@ -464,6 +469,17 @@
                 <div class="form-group">
                   <label for="vm-edit-issue-date">發照日期</label>
                   <input type="date" id="vm-edit-issue-date" class="form-control" />
+                  <small class="form-hint">留空初登記日時，以此日為車檢基準（新車 ≈ 初登記日）</small>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="vm-edit-reg-date">初登記日（選填，優先）</label>
+                  <input type="date" id="vm-edit-reg-date" class="form-control" />
+                </div>
+                <div class="form-group">
+                  <label for="vm-edit-inspect-date">最近車檢完成日</label>
+                  <input type="date" id="vm-edit-inspect-date" class="form-control" />
                 </div>
               </div>
               <div class="form-row-2">
@@ -522,6 +538,11 @@
                     <input type="text" id="vm-add-engine" class="form-control" placeholder="例：G7123456" />
                   </div>
                 </div>
+                <div class="form-group">
+                  <label for="vm-add-cc">排氣量 cc（機車）</label>
+                  <input type="number" id="vm-add-cc" class="form-control" min="0" step="1" placeholder="例：125" />
+                  <small class="form-hint">≤250cc 無定期車檢，僅滿 5 年起每年排氣檢驗；未填視為 >250cc（車檢：5 年內免／5–10 年每年／10 年以上每半年）</small>
+                </div>
                 <div class="form-row-2">
                   <div class="form-group">
                     <label for="vm-add-mfg-date">出廠年月</label>
@@ -530,6 +551,17 @@
                   <div class="form-group">
                     <label for="vm-add-issue-date">發照日期</label>
                     <input type="date" id="vm-add-issue-date" class="form-control" />
+                    <small class="form-hint">留空初登記日時，以此日為車檢基準（新車 ≈ 初登記日）</small>
+                  </div>
+                </div>
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="vm-add-reg-date">初登記日（選填，優先）</label>
+                    <input type="date" id="vm-add-reg-date" class="form-control" />
+                  </div>
+                  <div class="form-group">
+                    <label for="vm-add-inspect-date">最近車檢完成日</label>
+                    <input type="date" id="vm-add-inspect-date" class="form-control" />
                   </div>
                 </div>
                 <div class="form-group checkbox-group" id="vm-add-gear-wrap">

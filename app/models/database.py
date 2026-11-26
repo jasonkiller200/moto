@@ -88,6 +88,8 @@ CREATE TABLE IF NOT EXISTS vehicles (
     engine_number TEXT NOT NULL DEFAULT '',
     manufacture_date TEXT NOT NULL DEFAULT '',
     issue_date TEXT NOT NULL DEFAULT '',
+    first_reg_date TEXT NOT NULL DEFAULT '',
+    last_inspect_date TEXT NOT NULL DEFAULT '',
     maintenance_rules TEXT NOT NULL DEFAULT '{}',
     current_odometer INTEGER NOT NULL DEFAULT 0
 );
@@ -234,6 +236,14 @@ def _migrate(conn) -> None:
         conn.execute("ALTER TABLE vehicles ADD COLUMN manufacture_date TEXT NOT NULL DEFAULT ''")
     if "issue_date" not in vcols:
         conn.execute("ALTER TABLE vehicles ADD COLUMN issue_date TEXT NOT NULL DEFAULT ''")
+    # 定期檢驗（車檢）：初登記日（到期計算基準）與最近車檢完成日
+    if "first_reg_date" not in vcols:
+        conn.execute("ALTER TABLE vehicles ADD COLUMN first_reg_date TEXT NOT NULL DEFAULT ''")
+    if "last_inspect_date" not in vcols:
+        conn.execute("ALTER TABLE vehicles ADD COLUMN last_inspect_date TEXT NOT NULL DEFAULT ''")
+    # 排氣量（cc）：機車 250cc 上下車檢分流（0 = 未填）
+    if "cc" not in vcols:
+        conn.execute("ALTER TABLE vehicles ADD COLUMN cc INTEGER NOT NULL DEFAULT 0")
 
     for row in conn.execute("SELECT id, name, type, has_gear_oil, category_list FROM vehicles"):
         if row["category_list"]:

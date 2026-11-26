@@ -38,6 +38,9 @@ class VehicleController:
         engine_number: str = "",
         manufacture_date: str = "",
         issue_date: str = "",
+        first_reg_date: str = "",
+        last_inspect_date: str = "",
+        cc: int = 0,
         maintenance_rules: dict | None = None,
     ) -> tuple[int | None, str]:
         """回傳 (新車 id, 錯誤訊息)；空字串代表成功。"""
@@ -61,6 +64,9 @@ class VehicleController:
             engine_number=(engine_number or "").strip(),
             manufacture_date=(manufacture_date or "").strip(),
             issue_date=(issue_date or "").strip(),
+            first_reg_date=(first_reg_date or "").strip(),
+            last_inspect_date=(last_inspect_date or "").strip(),
+            cc=cc,
             maintenance_rules=rules,
         )
         return vid, ""
@@ -76,6 +82,9 @@ class VehicleController:
         engine_number: str | None = None,
         manufacture_date: str | None = None,
         issue_date: str | None = None,
+        first_reg_date: str | None = None,
+        last_inspect_date: str | None = None,
+        cc: int | None = None,
         maintenance_rules: dict | None = None,
     ) -> str:
         vehicle = VehicleModel.get(vehicle_id)
@@ -107,6 +116,9 @@ class VehicleController:
             engine_number=engine_number,
             manufacture_date=manufacture_date,
             issue_date=issue_date,
+            first_reg_date=first_reg_date,
+            last_inspect_date=last_inspect_date,
+            cc=cc,
             maintenance_rules=rules,
         )
         return ""

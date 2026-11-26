@@ -11,6 +11,7 @@ export const state = {
   records: [],
   parts: [],
   dueItems: [], // 保養到期提醒清單（{category, km_since, days_since, status...}）
+  inspection: null, // 定期檢驗（車檢）提醒（{due_date, days_left, status}）；未填初登記日時為 null
   stats: {
     total_records: 0,
     total_cost: 0,
