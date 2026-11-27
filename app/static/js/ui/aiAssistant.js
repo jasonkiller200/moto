@@ -242,11 +242,29 @@ function renderMarkdown(rawText) {
 }
 
 function formatInline(str) {
-  return str
+  const links = [];
+  let text = str.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, (_match, label, url) => {
+    const token = `%%AILINK${links.length}%%`;
+    links.push(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+    return token;
+  });
+
+  text = text.replace(/\bhttps?:\/\/[^\s<]+/gi, (candidate) => {
+    const trailing = candidate.match(/(?:[.,!?;:，。！？；：)\]]|&gt;)+$/iu)?.[0] || "";
+    const url = trailing ? candidate.slice(0, -trailing.length) : candidate;
+    if (!url) return candidate;
+    const token = `%%AILINK${links.length}%%`;
+    links.push(`<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);
+    return token + trailing;
+  });
+
+  text = text
     .replace(/&lt;br\s*\/?&gt;/gi, "<br />")
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>")
     .replace(/`([^`]+)`/g, `<code class="ai-inline-code">$1</code>`);
+
+  return text.replace(/%%AILINK(\d+)%%/g, (_match, index) => links[Number(index)] || "");
 }
 
 function formatShortTime(tsStr) {

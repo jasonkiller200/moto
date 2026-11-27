@@ -480,6 +480,17 @@
   color: #e2e8f0;
 }
 
+.ai-markdown-body a {
+  color: #38bdf8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.ai-markdown-body a:hover {
+  color: #7dd3fc;
+}
+
 .ai-markdown-body .ai-md-li {
   margin: 4px 0 4px 8px;
   color: #e2e8f0;
