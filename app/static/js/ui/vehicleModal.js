@@ -7,38 +7,92 @@
 import { api } from "../api.js";
 import { state, getVehicleById } from "../state.js";
 import { escapeHtml, showToast } from "./toast.js";
+import { icon } from "../icons.js";
 import { registerModal, openModal, closeModal } from "./focusManager.js";
 
 let onVehiclesChangedCallback = null;
 
-/**
- * 保養間距設定文字 <-> JSON 轉換。
- * 格式：每行「項目名: 公里間距, 天數間距」（0 表示該維度不提醒），例：
- *   機油: 5000, 180
- *   輪胎/胎壓: 10000, 365
- *   其他: 0, 0
- */
-function parseIntervalsText(text) {
-  const rules = {};
-  String(text || "")
-    .split(/\r?\n/)
-    .forEach((line) => {
-      const m = line.match(/^(.+?)[:：]\s*([\d,，.\s]*)$/);
-      if (!m) return;
-      const name = m[1].trim();
-      if (!name) return;
-      const nums = m[2].replace(/[，,]/g, " ").split(/\s+/).filter(Boolean);
-      const km = Math.max(0, parseInt(nums[0] || "0", 10) || 0);
-      const days = Math.max(0, parseInt(nums[1] || "0", 10) || 0);
-      rules[name] = { km, days };
-    });
-  return rules;
+function addMaintenanceRow(category = "", rule = {}) {
+  const rowsEl = document.getElementById("vm-maintenance-rows");
+  if (!rowsEl) return;
+
+  const row = document.createElement("div");
+  row.className = "maintenance-rule-row";
+  row.innerHTML = `
+    <label class="maintenance-rule-name">
+      <span class="maintenance-mobile-label">保養項目</span>
+      <input type="text" class="form-control" data-maintenance-name aria-label="保養項目" required maxlength="80"
+        value="${escapeHtml(category)}" placeholder="例：機油" />
+    </label>
+    <label>
+      <span class="maintenance-mobile-label">里程間距（km）</span>
+      <input type="number" class="form-control" data-maintenance-km aria-label="里程間距（km）" min="0" step="1" required
+        value="${Number.isInteger(Number(rule.km)) && Number(rule.km) >= 0 ? Number(rule.km) : 0}" />
+    </label>
+    <label>
+      <span class="maintenance-mobile-label">時間間距（天）</span>
+      <input type="number" class="form-control" data-maintenance-days aria-label="時間間距（天）" min="0" step="1" required
+        value="${Number.isInteger(Number(rule.days)) && Number(rule.days) >= 0 ? Number(rule.days) : 0}" />
+    </label>
+    <button type="button" class="btn btn-secondary btn-sm maintenance-rule-remove"
+      data-remove-maintenance aria-label="移除保養項目 ${escapeHtml(category)}" title="移除項目">
+      ${icon("trash", 14)}
+    </button>
+  `;
+  row.querySelector("[data-remove-maintenance]")?.addEventListener("click", () => row.remove());
+  rowsEl.append(row);
 }
 
-function formatIntervalsText(rules) {
-  return Object.entries(rules || {})
-    .map(([cat, r]) => `${cat}: ${Number(r.km) || 0}, ${Number(r.days) || 0}`)
-    .join("\n");
+function populateMaintenanceRows(vehicle) {
+  const rowsEl = document.getElementById("vm-maintenance-rows");
+  if (!rowsEl) return;
+  rowsEl.replaceChildren();
+
+  const categories = [...new Set([
+    ...(vehicle.category_list || []),
+    ...Object.keys(vehicle.maintenance_rules || {}),
+  ].map((category) => String(category).trim()).filter(Boolean))];
+  const rules = vehicle.maintenance_rules || {};
+  categories.forEach((category) => addMaintenanceRow(category, rules[category] || {}));
+  rowsEl.dataset.originalCategoryList = JSON.stringify(categories);
+}
+
+function collectMaintenanceSettings() {
+  const rowsEl = document.getElementById("vm-maintenance-rows");
+  const categoryList = [];
+  const maintenanceRules = {};
+
+  for (const row of rowsEl?.querySelectorAll(".maintenance-rule-row") || []) {
+    const category = row.querySelector("[data-maintenance-name]").value.trim();
+    const kmRaw = row.querySelector("[data-maintenance-km]").value;
+    const daysRaw = row.querySelector("[data-maintenance-days]").value;
+    const km = Number(kmRaw);
+    const days = Number(daysRaw);
+    if (
+      !category ||
+      !kmRaw ||
+      !daysRaw ||
+      !Number.isSafeInteger(km) ||
+      !Number.isSafeInteger(days) ||
+      km < 0 ||
+      days < 0
+    ) {
+      showToast("請確認保養項目、公里間距與天數皆已正確填寫", "error");
+      return null;
+    }
+    if (Object.prototype.hasOwnProperty.call(maintenanceRules, category)) {
+      showToast(`保養項目「${category}」重複，請合併或修改名稱`, "error");
+      return null;
+    }
+    categoryList.push(category);
+    maintenanceRules[category] = { km, days };
+  }
+
+  if (categoryList.length === 0) {
+    showToast("請至少保留一個保養項目", "error");
+    return null;
+  }
+  return { categoryList, maintenanceRules };
 }
 
 export function initVehicleModal({ onVehiclesChanged }) {
@@ -71,6 +125,11 @@ export function initVehicleModal({ onVehiclesChanged }) {
   const editSelect = document.getElementById("vm-edit-select");
   editSelect?.addEventListener("change", () => {
     populateEditVehicleFields(Number(editSelect.value));
+  });
+  document.getElementById("vm-add-maintenance-row")?.addEventListener("click", () => {
+    addMaintenanceRow();
+    document.querySelector("#vm-maintenance-rows").lastElementChild
+      ?.querySelector("[data-maintenance-name]")?.focus();
   });
 
   // 新增車輛送出
@@ -138,21 +197,26 @@ export function initVehicleModal({ onVehiclesChanged }) {
     const lastInspectDate = document.getElementById("vm-edit-inspect-date")?.value.trim() || "";
     const ccRaw = document.getElementById("vm-edit-cc")?.value.trim() || "";
     const cc = Math.max(0, parseInt(ccRaw, 10) || 0);
-    const catsRaw = document.getElementById("vm-edit-cats").value;
     const spec = document.getElementById("vm-edit-spec").value.trim();
     const hasGearOil = document.getElementById("vm-edit-gear").checked;
-    const intervalsRaw = document.getElementById("vm-edit-intervals")?.value || "";
+    const maintenanceSettings = collectMaintenanceSettings();
+    if (!maintenanceSettings) return;
 
-    const categoryList = catsRaw
-      .split(/\r?\n/)
-      .map((x) => x.trim())
-      .filter(Boolean);
+    const rowsEl = document.getElementById("vm-maintenance-rows");
+    const originalCategories = JSON.parse(rowsEl?.dataset.originalCategoryList || "[]");
+    const currentCategories = new Set(maintenanceSettings.categoryList);
+    const removedCategories = originalCategories.filter((category) => !currentCategories.has(category));
+    if (removedCategories.length > 0 && !window.confirm(
+        "有保養項目被移除或改名。既有紀錄不會跟著改名，相關提醒可能無法沿用舊名稱的紀錄作為基準。確定要儲存嗎？",
+    )) {
+      return;
+    }
 
     try {
       const res = await api.updateVehicle(vid, {
         name,
         has_gear_oil: hasGearOil,
-        category_list: categoryList,
+        category_list: maintenanceSettings.categoryList,
         default_spec: spec,
         license_plate: licensePlate,
         engine_number: engineNumber,
@@ -161,7 +225,7 @@ export function initVehicleModal({ onVehiclesChanged }) {
         first_reg_date: firstRegDate,
         last_inspect_date: lastInspectDate,
         cc,
-        maintenance_rules: parseIntervalsText(intervalsRaw),
+        maintenance_rules: maintenanceSettings.maintenanceRules,
       });
       showToast(res.message || "已更新設定", "success");
       if (onVehiclesChangedCallback) {
@@ -255,12 +319,8 @@ function populateEditVehicleFields(vehicleId) {
     ccEl.value = v.cc ? String(v.cc) : "";
     ccEl.disabled = v.type !== "機車";
   }
-  document.getElementById("vm-edit-cats").value = (v.category_list || []).join("\n");
+  populateMaintenanceRows(v);
   document.getElementById("vm-edit-spec").value = v.default_spec || "";
-  const intervalsEl = document.getElementById("vm-edit-intervals");
-  if (intervalsEl) {
-    intervalsEl.value = formatIntervalsText(v.maintenance_rules || {});
-  }
 
   const gearCheckbox = document.getElementById("vm-edit-gear");
   gearCheckbox.checked = Boolean(v.has_gear_oil);

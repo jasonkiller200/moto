@@ -482,23 +482,22 @@
                   <input type="date" id="vm-edit-inspect-date" class="form-control" />
                 </div>
               </div>
-              <div class="form-row-2">
-                <div class="form-group">
-                  <label for="vm-edit-cats">保養項目清單（每行一項）</label>
-                  <textarea id="vm-edit-cats" class="form-control" rows="5" required></textarea>
-                </div>
-                <div class="form-group">
-                  <label for="vm-edit-intervals">保養間距（項目: 公里, 天數）</label>
-                  <textarea
-                    id="vm-edit-intervals"
-                    class="form-control"
-                    style="font-family: var(--font-mono); font-size: 13px;"
-                    rows="5"
-                    placeholder="例：&#10;機油: 1500, 180&#10;齒輪油: 6000, 365&#10;其他: 0, 0"
-                  ></textarea>
+              <div class="form-group">
+                <div id="vm-maintenance-title" class="maintenance-rule-title">保養項目與提醒間距</div>
+                <div class="maintenance-rule-list" role="group" aria-labelledby="vm-maintenance-title">
+                  <div class="maintenance-rule-header" aria-hidden="true">
+                    <span>保養項目</span>
+                    <span>里程間距（km）</span>
+                    <span>時間間距（天）</span>
+                    <span></span>
+                  </div>
+                  <div id="vm-maintenance-rows" class="maintenance-rule-rows"></div>
+                  <button type="button" id="vm-add-maintenance-row" class="btn btn-secondary btn-sm">
+                    <span data-icon="plus"></span> 新增保養項目
+                  </button>
                 </div>
               </div>
-              <p class="field-hint">間距填 0 代表該維度不提醒；逾 80% 顯示「快到期」、達間距顯示「已到期」。</p>
+              <p class="field-hint">公里或天數填 0 代表該維度不提醒；兩者皆為 0 時不提醒。逾 80% 顯示「快到期」、達間距顯示「已到期」。</p>
               <div class="form-group checkbox-group" id="vm-edit-gear-wrap">
                 <label class="checkbox-label">
                   <input type="checkbox" id="vm-edit-gear" />

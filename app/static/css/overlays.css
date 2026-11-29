@@ -139,6 +139,55 @@
   gap: 8px;
 }
 
+.maintenance-rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.maintenance-rule-title {
+  margin-bottom: 5px;
+  color: var(--text-secondary);
+  font-size: 0.83rem;
+  font-weight: 700;
+}
+
+.maintenance-rule-header,
+.maintenance-rule-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 2fr) minmax(110px, 1fr) minmax(110px, 1fr) 40px;
+  align-items: center;
+  gap: 8px;
+}
+
+.maintenance-rule-header {
+  padding: 0 4px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.maintenance-rule-row > label {
+  min-width: 0;
+}
+
+.maintenance-rule-row .form-control {
+  min-width: 0;
+}
+
+.maintenance-mobile-label {
+  display: none;
+}
+
+.maintenance-rule-remove {
+  justify-self: center;
+}
+
+.maintenance-rule-list > .btn {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
 .mgmt-danger h4 {
   border-bottom-color: rgba(239, 68, 68, 0.3);
   color: #fca5a5;

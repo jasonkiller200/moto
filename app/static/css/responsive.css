@@ -87,6 +87,35 @@
     grid-template-columns: 1fr;
   }
 
+  .maintenance-rule-header {
+    display: none;
+  }
+
+  .maintenance-rule-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 38px;
+    align-items: end;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+  }
+
+  .maintenance-rule-name {
+    grid-column: 1 / -1;
+  }
+
+  .maintenance-mobile-label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+  }
+
+  .maintenance-rule-remove {
+    align-self: end;
+    margin-bottom: 1px;
+  }
+
   .subtabs-bar {
     flex-direction: column;
     align-items: stretch;
