@@ -1,6 +1,6 @@
 # 頂級黑手智慧車庫管理系統（家庭多車保養紀錄 ＆ 常用原廠零件庫）
 
-這是一個給家庭使用的「多車保養紀錄與原廠零件管理」Web App，採用 **Flask MVC + 原生 HTML5 / CSS3 / 模組化 ES6 JavaScript** 架構。在桌機上以區域網路（LAN）啟動 Flask Server（預設 port `8599`），家中成員用手機或電腦瀏覽器連進 `http://192.168.50.171:8599` 就能即時新增、查詢與管理每一輛車的保養履歷、多張發票／施工憑證照片與常用原廠零件庫。
+這是一個給家庭使用的「多車保養紀錄與原廠零件管理」Web App，採用 **Flask MVC + 原生 HTML5 / CSS3 / 模組化 ES6 JavaScript** 架構。在桌機上以區域網路（LAN）啟動 Flask Server（預設 port `8599`），家中成員用手機或電腦瀏覽器連進 `http://<電腦區網IP>:8599` 就能即時新增、查詢與管理每一輛車的保養履歷、多張發票／施工憑證照片與常用原廠零件庫。
 
 完全零外部 CDN 依賴，所有樣式與圖示皆內建於本機，資料全部落在家裡這台電腦的 SQLite 資料庫與本機資料夾，離線區網也能流暢使用。
 
@@ -48,7 +48,7 @@
 專案內建 PowerShell 服務管理工具 `service.ps1`，透過 `.venv\Scripts\pythonw.exe` 在背景無視窗執行，並自動將日誌寫入 `server.log`。`install` 註冊的開機自動啟動內含 **watchdog**（每 15 秒檢查，服務當掉自動重啟）：
 
 ```powershell
-cd D:\ai_develop\moto
+cd <專案目錄>
 
 # 註冊 Windows 登入自動啟動，並立即在背景啟動服務
 powershell -ExecutionPolicy Bypass -File .\service.ps1 install
@@ -66,7 +66,7 @@ powershell -ExecutionPolicy Bypass -File .\service.ps1 uninstall
 
 ### 方式二：手動前景啟動（開發除錯用）
 ```powershell
-cd D:\ai_develop\moto
+cd <專案目錄>
 
 # 1. 安裝依賴（使用 uv 或 pip）
 uv pip install -r requirements.txt
@@ -76,7 +76,7 @@ uv pip install -r requirements.txt
 ```
 
 - 桌機瀏覽器開：`http://localhost:8599`
-- 手機（同一個 Wi-Fi／LAN）開：`http://192.168.50.171:8599`
+- 手機（同一個 Wi-Fi／LAN）開：`http://<電腦區網IP>:8599`
 
 ---
 

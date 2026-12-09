@@ -1,7 +1,9 @@
-# Virtual environment
+# Virtual environment & env secrets
 .venv/
 venv/
 env/
+.env
+.env.*
 
 # Python bytecode & cache
 __pycache__/
