@@ -253,6 +253,16 @@ class VehicleModel:
         return VehicleModel.get(vehicle_id)
 
     @staticmethod
+    def sync_current_odometer_if_higher(vehicle_id: int, odometer: int) -> None:
+        """若保養紀錄里程高於車輛目前里程，自動同步更新 vehicles.current_odometer。"""
+        odo = max(0, int(odometer or 0))
+        with db() as conn:
+            conn.execute(
+                "UPDATE vehicles SET current_odometer=? WHERE id=? AND current_odometer < ?",
+                (odo, vehicle_id, odo),
+            )
+
+    @staticmethod
     def photo_names(vehicle_id: int) -> list[str]:
         """該車所有保養紀錄與零件庫的照片檔名（刪除車輛時一併清檔用）。"""
         photos: list[str] = []

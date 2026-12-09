@@ -287,3 +287,39 @@ def test_record_roundtrip_multi_category_and_photos(temp_db):
     assert rec.date_obj == date(2025, 3, 1)
     RecordModel.delete(rid)
     assert RecordModel.get(rid) is None
+
+
+def test_save_record_syncs_vehicle_current_odometer_if_higher(temp_db):
+    """新增或編輯保養紀錄時，若紀錄里程高於車輛目前里程應自動同步；較低則不倒退。"""
+    from app.controllers import RecordController
+    from app.models import VehicleModel
+
+    with temp_db.db() as conn:
+        cur = conn.execute(
+            "INSERT INTO vehicles (name, type, has_gear_oil, category_list, default_spec, maintenance_rules, current_odometer) "
+            "VALUES (?,?,?,?,?,?,?)",
+            ("g7-test", "機車", 0, "[]", "5W-30", "{}", 971),
+        )
+        vid = cur.lastrowid
+
+    # 新增較高里程保養紀錄 → 自動同步目前里程
+    rec = RecordController.save(
+        vehicle_id=vid,
+        data={"date": "2026-12-01", "odometer": 1009, "categories": ["機油"], "cost": 400},
+    )
+    assert VehicleModel.get(vid).current_odometer == 1009
+
+    # 補登較低里程舊紀錄 → 不會倒退目前里程
+    RecordController.save(
+        vehicle_id=vid,
+        data={"date": "2026-10-01", "odometer": 500, "categories": ["機油"], "cost": 350},
+    )
+    assert VehicleModel.get(vid).current_odometer == 1009
+
+    # 編輯既有紀錄調高里程 → 同步更新目前里程
+    RecordController.save(
+        vehicle_id=vid,
+        data={"date": "2026-12-01", "odometer": 1050, "categories": ["機油"], "cost": 400},
+        edit_id=rec.id,
+    )
+    assert VehicleModel.get(vid).current_odometer == 1050

@@ -313,14 +313,16 @@ def _migrate(conn) -> None:
     if "current_odometer" not in vcols:
         conn.execute("ALTER TABLE vehicles ADD COLUMN current_odometer INTEGER NOT NULL DEFAULT 0")
 
-    # 回填：以該車保養紀錄中的最大里程作為目前里程的初始值
+    # 回填：若車輛目前里程低於保養紀錄中的最大里程，自動同步至保養最大里程
     conn.execute(
         """
         UPDATE vehicles SET current_odometer = (
             SELECT MAX(odometer) FROM records WHERE records.vehicle_id = vehicles.id
         )
-        WHERE current_odometer = 0
-        AND EXISTS (SELECT 1 FROM records WHERE records.vehicle_id = vehicles.id)
+        WHERE EXISTS (SELECT 1 FROM records WHERE records.vehicle_id = vehicles.id)
+          AND current_odometer < (
+              SELECT MAX(odometer) FROM records WHERE records.vehicle_id = vehicles.id
+          )
         """
     )
 

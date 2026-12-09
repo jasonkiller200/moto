@@ -4,7 +4,7 @@ import re
 from datetime import date
 
 from config import MEDIA_DIR
-from ..models import RecordModel, Record
+from ..models import RecordModel, Record, VehicleModel
 
 # 保養照片／零件照片僅允許圖片格式（防範上傳 .html/.svg 等可執行內容造成儲存型 XSS）
 ALLOWED_MEDIA_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"}
@@ -167,12 +167,14 @@ class RecordController:
 
         if edit_id is not None and old is not None:
             RecordModel.update(edit_id, fields)
+            VehicleModel.sync_current_odometer_if_higher(int(vehicle_id), odometer)
             # 清理被使用者移除的舊照片實體檔
             removed = [p for p in old_photos if p not in set(final_photos)]
             remove_media_files(removed)
             return RecordModel.get(edit_id)
 
         new_id = RecordModel.create(fields)
+        VehicleModel.sync_current_odometer_if_higher(int(vehicle_id), odometer)
         return RecordModel.get(new_id)
 
     @staticmethod

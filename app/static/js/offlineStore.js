@@ -437,6 +437,9 @@ export async function applyOutboxOverlay(vehicleId, data) {
   const lastMaintOdo = allRecords.length ? Number(allRecords[0].odometer) || 0 : 0;
   const curOdo = Number(data.vehicle?.current_odometer) || 0;
   const latestOdo = Math.max(lastMaintOdo, curOdo);
+  if (data.vehicle && lastMaintOdo > curOdo) {
+    data.vehicle = { ...data.vehicle, current_odometer: latestOdo };
+  }
   const totalCost = allRecords.reduce((acc, r) => acc + (Number(r.cost) || 0), 0);
 
   return {
