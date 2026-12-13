@@ -3,6 +3,7 @@
  */
 
 import { enqueueMutation, newClientUuid, updateOutboxItem } from "./offlineStore.js";
+import { buildOutboxRequest } from "./outboxRequest.js";
 
 // 單一請求逾時（含大照片上傳與 AI 啟動），避免斷線時 fetch 永遠 pending
 const REQUEST_TIMEOUT_MS = 60000;
@@ -389,106 +390,9 @@ export const api = {
   },
 
   async syncSingleOutboxItem(item) {
-    const { client_uuid, type, vehicle_id, payload = {}, photos = [] } = item;
-    if (type === "create_record") {
-      const fd = new FormData();
-      fd.append("client_uuid", client_uuid);
-      fd.append("vehicle_id", String(vehicle_id));
-      fd.append("date", payload.date || "");
-      fd.append("odometer", String(payload.odometer || 0));
-      fd.append("categories", JSON.stringify(payload.categories || []));
-      fd.append("oil_spec", payload.oil_spec || "");
-      fd.append("cost", String(payload.cost || 0));
-      fd.append("notes", payload.notes || "");
-      for (const ph of photos) {
-        if (ph && ph.blob) {
-          fd.append("photos", ph.blob, ph.name || "photo.jpg");
-        }
-      }
-      return requestJson(`/api/vehicles/${vehicle_id}/records`, {
-        method: "POST",
-        body: fd,
-      });
-    }
-    if (type === "update_record") {
-      const fd = new FormData();
-      fd.append("vehicle_id", String(vehicle_id));
-      fd.append("date", payload.date || "");
-      fd.append("odometer", String(payload.odometer || 0));
-      fd.append("categories", JSON.stringify(payload.categories || []));
-      fd.append("oil_spec", payload.oil_spec || "");
-      fd.append("cost", String(payload.cost || 0));
-      fd.append("notes", payload.notes || "");
-      fd.append("keep_photos", JSON.stringify(payload.keep_photos || []));
-      for (const ph of photos) {
-        if (ph && ph.blob) {
-          fd.append("photos", ph.blob, ph.name || "photo.jpg");
-        }
-      }
-      return requestJson(`/api/records/${payload.record_id}`, {
-        method: "PUT",
-        body: fd,
-      });
-    }
-    if (type === "create_part") {
-      const fd = new FormData();
-      fd.append("client_uuid", client_uuid);
-      fd.append("vehicle_id", String(vehicle_id));
-      fd.append("name", payload.name || "");
-      fd.append("part_number", payload.part_number || "");
-      fd.append("category", payload.category || "");
-      fd.append("reference_price", String(payload.reference_price || 0));
-      fd.append("spec", payload.spec || "");
-      fd.append("notes", payload.notes || "");
-      fd.append("stock_qty", String(payload.stock_qty || 0));
-      fd.append("reorder_point", String(payload.reorder_point || 0));
-      for (const ph of photos) {
-        if (ph && ph.blob) {
-          fd.append("photos", ph.blob, ph.name || "photo.jpg");
-        }
-      }
-      return requestJson(`/api/vehicles/${vehicle_id}/parts`, {
-        method: "POST",
-        body: fd,
-      });
-    }
-    if (type === "update_part") {
-      const fd = new FormData();
-      fd.append("vehicle_id", String(vehicle_id));
-      fd.append("name", payload.name || "");
-      fd.append("part_number", payload.part_number || "");
-      fd.append("category", payload.category || "");
-      fd.append("reference_price", String(payload.reference_price || 0));
-      fd.append("spec", payload.spec || "");
-      fd.append("notes", payload.notes || "");
-      fd.append("stock_qty", String(payload.stock_qty || 0));
-      fd.append("reorder_point", String(payload.reorder_point || 0));
-      fd.append("keep_photos", JSON.stringify(payload.keep_photos || []));
-      for (const ph of photos) {
-        if (ph && ph.blob) {
-          fd.append("photos", ph.blob, ph.name || "photo.jpg");
-        }
-      }
-      return requestJson(`/api/parts/${payload.part_id}`, {
-        method: "PUT",
-        body: fd,
-      });
-    }
-    if (type === "adjust_stock") {
-      return requestJson(`/api/parts/${payload.part_id}/stock`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ delta: payload.delta, client_uuid }),
-      });
-    }
-    if (type === "update_odometer") {
-      return requestJson(`/api/vehicles/${vehicle_id}/odometer`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ odometer: payload.odometer }),
-      });
-    }
-    throw new Error(`未知的待傳類型：${type}`);
+    // 請求組裝與 Service Worker 端共用（outboxRequest.js），兩邊路徑不會走樣
+    const req = buildOutboxRequest(item);
+    return requestJson(req.url, req);
   },
 
   createBackup() {

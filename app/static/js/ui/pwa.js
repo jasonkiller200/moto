@@ -39,7 +39,7 @@ function registerServiceWorker() {
   const hadController = !!navigator.serviceWorker.controller;
 
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch((err) => {
+    navigator.serviceWorker.register("/sw.js", { scope: "/", type: "module" }).catch((err) => {
       console.warn("[PWA] Service Worker 註冊失敗：", err);
     });
   });
@@ -184,10 +184,28 @@ function setOfflineState(offline, cachedAt) {
 }
 
 /**
- * 將 IndexedDB outbox 中的待傳項目依建立順序逐筆上傳至主機
+ * 將 IndexedDB outbox 中的待傳項目依建立順序逐筆上傳至主機。
+ *
+ * isSyncing 在任何 await 之前就同步設定，避免 TOCTOU：
+ * 多個觸發（online + visibilitychange + SW 訊息）同時發生時，
+ * 不會再有第二個呼叫闖進「guard 檢查」與「設 flag」之間的空窗。
+ * 另以 navigator.locks（支援時）互斥多分頁，防止兩個 tab 平行 flush。
  */
 export async function syncOutbox({ silent = false } = {}) {
   if (isSyncing) return false;
+  isSyncing = true;
+  try {
+    const run = () => runSyncOutbox(silent);
+    if (navigator.locks && typeof navigator.locks.request === "function") {
+      return await navigator.locks.request("garage-outbox-sync", run);
+    }
+    return await run();
+  } finally {
+    isSyncing = false;
+  }
+}
+
+async function runSyncOutbox(silent) {
   const allItems = await listOutbox();
   const pending = allItems.filter((i) => i.status !== "failed");
 
@@ -213,7 +231,6 @@ export async function syncOutbox({ silent = false } = {}) {
     return true;
   }
 
-  isSyncing = true;
   await refreshBanner();
 
   let syncedCount = 0;
@@ -238,7 +255,6 @@ export async function syncOutbox({ silent = false } = {}) {
     }
   }
 
-  isSyncing = false;
   await refreshBanner();
 
   if (syncedCount > 0) {
