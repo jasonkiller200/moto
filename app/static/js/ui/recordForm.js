@@ -282,7 +282,7 @@ export function applyPartToRecordForm(part) {
   showToast(`已帶入零件【${part.name}】至保養表單`, "success");
 }
 
-export function syncRecordFormForActiveVehicle(resetValues = true) {
+export function syncRecordFormForActiveVehicle(resetValues = true, { skipIfOpen = false } = {}) {
   const vehicle = getActiveVehicle();
   if (!vehicle) return;
 
@@ -294,6 +294,7 @@ export function syncRecordFormForActiveVehicle(resetValues = true) {
     vehicleSelect.innerHTML = state.vehicles
       .map((v) => `<option value="${v.id}" ${v.id === vehicle.id ? "selected" : ""}>${escapeHtml(v.name)}</option>`)
       .join("");
+    vehicleSelect.disabled = Boolean(state.editingRecord);
   }
 
   if (badge) {
@@ -308,6 +309,11 @@ export function syncRecordFormForActiveVehicle(resetValues = true) {
 
   // 保養項目清單在 populate / reset 時依「編輯中的紀錄」或「車輛預設」渲染
   renderQuickPartsChips();
+
+  // 若保養紀錄視窗正開啟中且為背景刷新（例如重連同步），不可覆蓋使用者尚未儲存的輸入與照片
+  const modalEl = document.getElementById("record-modal");
+  const isModalOpen = modalEl && !modalEl.classList.contains("hidden");
+  if (skipIfOpen && isModalOpen) return;
 
   if (state.editingRecord && state.editingRecord.vehicle_id === vehicle.id) {
     populateFormWithRecord(state.editingRecord);

@@ -146,6 +146,8 @@ async function staleWhileRevalidateMedia(event, req) {
       if (res.ok) {
         await cache.put(req, res.clone());
         await trimCache(cache, MEDIA_MAX_ENTRIES);
+      } else if (res.status === 404 || res.status === 410) {
+        await cache.delete(req);
       }
       return res;
     })
@@ -167,12 +169,6 @@ async function trimCache(cache, maxEntries) {
   }
 }
 
-self.addEventListener("message", (event) => {
-  if (event.data === "GET_VERSION" && event.ports && event.ports[0]) {
-    event.ports[0].postMessage(CACHE_VERSION);
-  }
-});
-
 // ---------- Android Background Sync（App 在背景或關閉時嘗試自動上傳離線佇列） ----------
 self.addEventListener("sync", (event) => {
   if (event.tag === "garage-outbox-sync") {
@@ -188,6 +184,15 @@ async function handleBackgroundSync() {
     return;
   }
 
+  const flush = () => flushOutboxFromSw();
+  if (self.navigator && self.navigator.locks && typeof self.navigator.locks.request === "function") {
+    await self.navigator.locks.request("garage-outbox-sync", flush);
+  } else {
+    await flush();
+  }
+}
+
+async function flushOutboxFromSw() {
   // App 視窗已關閉：由 Service Worker 直接讀取 IndexedDB 並上傳
   const healthOk = await fetchWithTimeout(new Request("/api/health", { cache: "no-store" }), 2500)
     .then((r) => r.ok)
@@ -198,54 +203,92 @@ async function handleBackgroundSync() {
 
   const db = await new Promise((resolve, reject) => {
     const req = indexedDB.open("garage_offline_db", 1);
+    req.onupgradeneeded = () => {
+      const database = req.result;
+      if (!database.objectStoreNames.contains("outbox")) {
+        const store = database.createObjectStore("outbox", { keyPath: "client_uuid" });
+        store.createIndex("created_at", "created_at", { unique: false });
+      }
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 
-  const items = await new Promise((resolve, reject) => {
-    if (!db.objectStoreNames.contains("outbox")) {
-      resolve([]);
-      return;
-    }
-    const tx = db.transaction("outbox", "readonly");
-    const req = tx.objectStore("outbox").getAll();
-    req.onsuccess = () => resolve(req.result || []);
-    req.onerror = () => reject(req.error);
-  });
+  const syncedVehicleIds = new Set();
+  let syncedCount = 0;
 
-  items.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+  try {
+    const items = await new Promise((resolve, reject) => {
+      if (!db.objectStoreNames.contains("outbox")) {
+        resolve([]);
+        return;
+      }
+      const tx = db.transaction("outbox", "readonly");
+      const req = tx.objectStore("outbox").getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
 
-  for (const item of items) {
-    if (item.status === "failed") continue;
-    const res = await sendOutboxItemFromSw(item);
-    if (res.ok) {
-      await new Promise((resolve) => {
-        const tx = db.transaction("outbox", "readwrite");
-        tx.objectStore("outbox").delete(item.client_uuid);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      });
-    } else if (res.status >= 400 && res.status < 500) {
-      let errText = "資料驗證失敗";
-      try {
-        const d = await res.json();
-        if (d && d.error) errText = d.error;
-      } catch (_) {}
-      await new Promise((resolve) => {
-        const tx = db.transaction("outbox", "readwrite");
-        const store = tx.objectStore("outbox");
-        item.status = "failed";
-        item.error = errText;
-        store.put(item);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      });
-    } else {
-      db.close();
-      throw new Error("上傳暫時失敗，等待下次重試");
+    items.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+
+    for (const item of items) {
+      if (item.status === "failed") continue;
+      const res = await sendOutboxItemFromSw(item);
+      if (res.ok) {
+        await new Promise((resolve) => {
+          const tx = db.transaction("outbox", "readwrite");
+          tx.objectStore("outbox").delete(item.client_uuid);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+        syncedCount++;
+        if (item.vehicle_id) syncedVehicleIds.add(Number(item.vehicle_id));
+      } else if (res.status >= 400 && res.status < 500) {
+        let errText = "資料驗證失敗";
+        try {
+          const d = await res.json();
+          if (d && d.error) errText = d.error;
+        } catch (_) {}
+        await new Promise((resolve) => {
+          const tx = db.transaction("outbox", "readwrite");
+          const store = tx.objectStore("outbox");
+          item.status = "failed";
+          item.error = errText;
+          store.put(item);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      } else {
+        throw new Error("上傳暫時失敗，等待下次重試");
+      }
     }
+  } finally {
+    db.close();
   }
-  db.close();
+
+  if (syncedCount > 0) {
+    // 背景同步成功後更新 DATA_CACHE，避免使用者離線重開時看到同步前的舊快照
+    try {
+      const dataCache = await caches.open(DATA_CACHE);
+      const urlsToRefresh = ["/api/bootstrap", ...Array.from(syncedVehicleIds).map((id) => `/api/vehicles/${id}/dashboard`)];
+      for (const u of urlsToRefresh) {
+        try {
+          const fresh = await fetchWithTimeout(new Request(u, { cache: "no-store" }), NETWORK_TIMEOUT_MS);
+          if (fresh.ok) {
+            const body = await fresh.clone().arrayBuffer();
+            const headers = new Headers(fresh.headers);
+            headers.set("X-SW-Cached-At", new Date().toISOString());
+            await dataCache.put(new Request(u), new Response(body, { status: fresh.status, statusText: fresh.statusText, headers }));
+          }
+        } catch (_) {
+          await dataCache.delete(new Request(u));
+        }
+      }
+    } catch (_) {}
+
+    const clientsNow = await self.clients.matchAll({ type: "window", includeUncontrolled: false });
+    clientsNow.forEach((c) => c.postMessage({ type: "OUTBOX_SYNCED", count: syncedCount }));
+  }
 }
 
 async function sendOutboxItemFromSw(item) {

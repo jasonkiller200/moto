@@ -17,6 +17,22 @@ LOG_PATH = os.path.join(BASE_DIR, "server.log")
 PID_PATH = os.path.join(BASE_DIR, "server.pid")
 
 
+class _LoggingStream:
+    """將 pythonw.exe 下的 stdout / stderr 轉寫至 logging，避免重複開啟 server.log 鎖死輪轉。"""
+
+    def __init__(self, logger: logging.Logger, level: int) -> None:
+        self._logger = logger
+        self._level = level
+
+    def write(self, msg: str) -> int:
+        if msg and msg.strip():
+            self._logger.log(self._level, msg.rstrip())
+        return len(msg or "")
+
+    def flush(self) -> None:
+        pass
+
+
 def _setup_logging() -> None:
     handler = RotatingFileHandler(LOG_PATH, maxBytes=2 * 1024 * 1024, backupCount=2, encoding="utf-8")
     formatter = logging.Formatter("[%(asctime)s] %(levelname)s: %(message)s")
@@ -24,15 +40,15 @@ def _setup_logging() -> None:
 
     root_logger = logging.getLogger()
     root_logger.setLevel(logging.INFO)
-    root_logger.addHandler(handler)
+    if not any(isinstance(h, RotatingFileHandler) and getattr(h, "baseFilename", None) == handler.baseFilename for h in root_logger.handlers):
+        root_logger.addHandler(handler)
 
-    # 若以 pythonw.exe 執行（無主控台視窗），強制將 stdout / stderr 導向 server.log，
-    # 避免 Windows pythonw 緩衝區滿 4KB 時因無效 console handle 拋出 OSError 崩潰。
+    # 若以 pythonw.exe 執行（無主控台視窗），將 stdout / stderr 轉導至 logging，
+    # 由 RotatingFileHandler 獨佔 server.log handle，避免 Windows 輪轉時發生 WinError 32。
     is_pythonw = sys.executable.lower().endswith("pythonw.exe")
     if is_pythonw or sys.stdout is None or sys.stderr is None:
-        log_stream = open(LOG_PATH, "a", encoding="utf-8", buffering=1)
-        sys.stdout = log_stream
-        sys.stderr = log_stream
+        sys.stdout = _LoggingStream(logging.getLogger("stdout"), logging.INFO)
+        sys.stderr = _LoggingStream(logging.getLogger("stderr"), logging.ERROR)
 
 
 def _is_port_in_use(port: int) -> bool:
@@ -40,8 +56,6 @@ def _is_port_in_use(port: int) -> bool:
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", port)) == 0
 
-
-app = create_app()
 
 if __name__ == "__main__":
     _setup_logging()
@@ -53,15 +67,18 @@ if __name__ == "__main__":
         logging.info("Port %d 已在使用中，服務已在背景執行。", port)
         sys.exit(0)
 
+    # 確認 port 未被佔用後才初始化 app，避免誤開第二實例時將線上執行中的 AI 任務標記為 lost
+    app = create_app()
+
     try:
         with open(PID_PATH, "w", encoding="utf-8") as f:
             f.write(str(os.getpid()))
     except OSError:
         pass
 
-    logging.info("頂級黑手智慧車庫管理系統啟動： http://localhost:%d (LAN: 0.0.0.0:%d, PID=%d)", port, port, os.getpid())
+    logging.info("頂級黑手智慧車庫管理系統啟動： http://localhost:%d (HOST: %s:%d, PID=%d)", port, host, port, os.getpid())
     try:
-        print(f"[MotoGarage] Server running on http://localhost:{port} (0.0.0.0:{port})")
+        print(f"[MotoGarage] Server running on http://localhost:{port} ({host}:{port})")
     except Exception:
         pass
 
@@ -69,6 +86,6 @@ if __name__ == "__main__":
         # 除錯模式：Flask 開發伺服器（含 reloader，僅供開發，不建議長期運行）
         app.run(host=host, port=port, debug=debug, threaded=True)
     else:
-        # 生產模式：waitress 多執行緒 WSGI 伺服器（Flask dev server 不適合長期生產運行）
+        # 生產模式：waitress 多執行緒 WSGI 伺服器（與 Flask 64MB 上傳上限對齊）
         from waitress import serve
-        serve(app, host=host, port=port, threads=8)
+        serve(app, host=host, port=port, threads=8, max_request_body_size=64 * 1024 * 1024, channel_timeout=60)

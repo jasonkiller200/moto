@@ -283,8 +283,9 @@ async function loadActiveVehicleDashboard(resetFormValues = true) {
   const mySeq = ++dashboardSeq;
   try {
     const rawData = await api.getVehicleDashboard(vid);
+    if (isStaleDashboardRequest(mySeq, vid)) return; // 過期回應，直接丟棄（避免誤銷毀現行車輛的離線照片 blob URL）
     const data = await applyOutboxOverlay(vid, rawData);
-    if (isStaleDashboardRequest(mySeq, vid)) return; // 過期回應，直接丟棄
+    if (isStaleDashboardRequest(mySeq, vid)) return;
     state.records = data.records || [];
     state.parts = data.parts || [];
     state.dueItems = data.due_items || [];
@@ -304,7 +305,7 @@ async function loadActiveVehicleDashboard(resetFormValues = true) {
     renderRecordList();
     syncPartFilterOptions();
     renderPartLibrary();
-    syncRecordFormForActiveVehicle(resetFormValues);
+    syncRecordFormForActiveVehicle(resetFormValues, { skipIfOpen: true });
     syncAiAssistantVehicleHeader();
   } catch (err) {
     if (isStaleDashboardRequest(mySeq, vid)) return; // 過期請求的錯誤不再干擾新車
@@ -324,8 +325,17 @@ async function refreshBootstrapAndSelect(preferredVehicleId = null) {
   state.vehicles = boot.vehicles || [];
   if (!state.vehicles.length) {
     state.activeVehicleId = null;
+    state.records = [];
+    state.parts = [];
+    state.dueItems = [];
+    state.inspection = null;
+    state.stats = { total_records: 0, total_cost: 0, latest_odometer: 0, last_maintenance_odometer: 0, total_parts: 0 };
     renderVehicleTabs();
     renderVehicleHeroBar();
+    renderKpiStats();
+    renderDueChips();
+    renderRecordList();
+    renderPartLibrary();
     openVehicleModal();
     return;
   }

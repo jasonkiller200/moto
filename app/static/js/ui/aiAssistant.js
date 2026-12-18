@@ -280,7 +280,7 @@ function renderEngineStatusBadge() {
   if (!badgeEl) return;
 
   if (aiConfig.engine_mode === "sdk" && aiConfig.has_api_key) {
-    badgeEl.innerHTML = `${icon("bot", 13)} Antigravity SDK v${aiConfig.sdk_version}`;
+    badgeEl.innerHTML = `${icon("bot", 13)} Antigravity SDK v${escapeHtml(aiConfig.sdk_version || "")}`;
     badgeEl.className = "ai-engine-badge sdk-ready";
   } else if (aiConfig.engine_mode === "sdk" && !aiConfig.has_api_key && aiConfig.cli_available) {
     badgeEl.innerHTML = `${icon("bot", 13)} SDK (CLI OAuth 免金鑰備援)`;

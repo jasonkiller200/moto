@@ -19,7 +19,10 @@ def create_app() -> Flask:
     app.json.ensure_ascii = False
 
     @app.after_request
-    def _disable_stale_cache(response):
+    def _security_and_cache_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
         path = request.path or ""
         if path == "/" or path.startswith("/api/") or path.startswith("/static/js/") or path.startswith("/static/css/"):
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"

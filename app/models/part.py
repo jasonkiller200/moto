@@ -145,25 +145,27 @@ class PartModel:
 
     @staticmethod
     def adjust_stock(part_id: int, delta: int, client_uuid: str = "") -> Part | None:
-        """以增減量更新零件庫存（支援離線佇列去重 client_uuid）。最低歸零，找不到回 None。"""
+        """以增減量原子更新零件庫存（支援離線佇列去重 client_uuid）。最低歸零，找不到回 None。"""
         token = str(client_uuid or "").strip()
         with db() as conn:
-            row = conn.execute("SELECT * FROM parts WHERE id=?", (part_id,)).fetchone()
-            if not row:
+            conn.execute("BEGIN IMMEDIATE")
+            exists = conn.execute("SELECT 1 FROM parts WHERE id=?", (part_id,)).fetchone()
+            if not exists:
                 return None
             if token:
-                seen = conn.execute(
-                    "SELECT 1 FROM sync_mutations WHERE client_uuid=?", (token,)
-                ).fetchone()
-                if seen:
-                    return _to_part(row)
-                conn.execute(
-                    "INSERT INTO sync_mutations (client_uuid, created_at) VALUES (?,?)",
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO sync_mutations (client_uuid, created_at) VALUES (?,?)",
                     (token, datetime.now().isoformat(timespec="seconds")),
                 )
-            new_qty = max(0, int(row["stock_qty"] or 0) + int(delta))
-            conn.execute("UPDATE parts SET stock_qty=? WHERE id=?", (new_qty, part_id))
-        return PartModel.get(part_id)
+                if cur.rowcount == 0:
+                    row = conn.execute("SELECT * FROM parts WHERE id=?", (part_id,)).fetchone()
+                    return _to_part(row) if row else None
+            conn.execute(
+                "UPDATE parts SET stock_qty = MAX(0, stock_qty + ?) WHERE id=?",
+                (int(delta), part_id),
+            )
+            row = conn.execute("SELECT * FROM parts WHERE id=?", (part_id,)).fetchone()
+            return _to_part(row) if row else None
 
     @staticmethod
     def photo_names(part_id: int) -> list[str]:

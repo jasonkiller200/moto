@@ -279,6 +279,10 @@ class VehicleModel:
     def delete(vehicle_id: int) -> None:
         with db() as conn:
             conn.execute(
+                "DELETE FROM ai_jobs WHERE session_id IN (SELECT id FROM ai_sessions WHERE vehicle_id=?)",
+                (vehicle_id,),
+            )
+            conn.execute(
                 "DELETE FROM ai_messages WHERE session_id IN (SELECT id FROM ai_sessions WHERE vehicle_id=?)",
                 (vehicle_id,),
             )

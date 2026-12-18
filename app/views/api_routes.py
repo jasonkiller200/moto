@@ -3,6 +3,7 @@ import csv
 import io
 import json
 import os
+import re
 from datetime import datetime
 from urllib.parse import quote
 
@@ -19,6 +20,35 @@ from ..controllers import (
 from ..models import PartModel, RecordModel, VehicleModel, compute_due_items, inspection_status
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
+
+
+def _json_dict() -> dict | None:
+    """安全解析 JSON 請求主體；非 dict（如陣列或純量）時回傳 None。"""
+    payload = request.get_json(silent=True)
+    if payload is None:
+        return {}
+    return payload if isinstance(payload, dict) else None
+
+
+def _parse_categories(raw_cats, legacy_cat=None, fallback: list[str] | None = None) -> list[str]:
+    """統一解析保養項目：優先 categories（JSON 陣列或分隔字串），空值時退回 legacy_cat 或 fallback。"""
+    parsed = _parse_keep_photos(raw_cats) if raw_cats is not None and str(raw_cats).strip() != "" else None
+    if parsed is not None:
+        # 非 JSON 字串可能含中文分隔符（、，；）
+        if isinstance(raw_cats, str) and not raw_cats.strip().startswith("["):
+            return [c.strip() for c in re.split(r"[、,，;；]", raw_cats) if c.strip()]
+        return parsed
+    if legacy_cat is not None and str(legacy_cat).strip():
+        return [c.strip() for c in re.split(r"[、,，;；]", str(legacy_cat)) if c.strip()]
+    return list(fallback) if fallback is not None else []
+
+
+def _csv_safe(val) -> str:
+    """防範 Excel CSV 公式注入（開頭為 =, +, -, @, tab, CR 時加前導單引號）。"""
+    text = str(val if val is not None else "")
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text
+    return text
 
 
 def _parse_keep_photos(raw_val) -> list[str] | None:
@@ -57,9 +87,13 @@ def list_vehicles():
 
 @api_bp.route("/vehicles", methods=["POST"])
 def create_vehicle():
-    payload = request.get_json(silent=True) or {}
+    payload = _json_dict()
+    if payload is None:
+        return jsonify({"error": "請求內容須為 JSON 物件"}), 400
     name = payload.get("name", "")
-    v_type = payload.get("type", "機車")
+    v_type = str(payload.get("type") or "機車").strip()
+    if v_type not in VEHICLE_TYPES:
+        return jsonify({"error": f"不支援的車種「{v_type}」（僅限：{' / '.join(VEHICLE_TYPES)}）"}), 400
     has_gear_oil = bool(payload.get("has_gear_oil", False))
     license_plate = payload.get("license_plate", "")
     engine_number = payload.get("engine_number", "")
@@ -92,11 +126,16 @@ def create_vehicle():
 
 @api_bp.route("/vehicles/<int:vehicle_id>", methods=["PUT"])
 def update_vehicle(vehicle_id: int):
-    payload = request.get_json(silent=True) or {}
+    existing_v = VehicleModel.get(vehicle_id)
+    if not existing_v:
+        return jsonify({"error": "找不到該車輛"}), 404
+    payload = _json_dict()
+    if payload is None:
+        return jsonify({"error": "請求內容須為 JSON 物件"}), 400
     name = payload.get("name")
-    has_gear_oil = bool(payload.get("has_gear_oil", False))
-    category_list = payload.get("category_list", [])
-    default_spec = payload.get("default_spec", "")
+    has_gear_oil = bool(payload["has_gear_oil"]) if "has_gear_oil" in payload else existing_v.has_gear_oil
+    category_list = payload.get("category_list", existing_v.category_list)
+    default_spec = payload.get("default_spec", existing_v.default_spec)
     license_plate = payload.get("license_plate")
     engine_number = payload.get("engine_number")
     manufacture_date = payload.get("manufacture_date")
@@ -146,7 +185,9 @@ def delete_vehicle(vehicle_id: int):
 @api_bp.route("/vehicles/<int:vehicle_id>/odometer", methods=["PUT"])
 def update_vehicle_odometer(vehicle_id: int):
     """更新車輛「目前里程」（獨立於保養紀錄，供到期提醒計算基準）。"""
-    payload = request.get_json(silent=True) or {}
+    payload = _json_dict()
+    if payload is None:
+        return jsonify({"error": "請求內容須為 JSON 物件"}), 400
     try:
         odometer = int(payload.get("odometer"))
     except (TypeError, ValueError):
@@ -219,7 +260,15 @@ def export_records_csv(vehicle_id: int):
     writer = csv.writer(buf)
     writer.writerow(["日期", "里程數 (km)", "保養項目", "油品 / 零件規格", "花費 (元)", "憑證照片 (張)", "備註"])
     for r in records:
-        writer.writerow([r.date, r.odometer, "、".join(r.categories), r.oil_spec, r.cost, len(r.photo_names), r.notes])
+        writer.writerow([
+            _csv_safe(r.date),
+            r.odometer,
+            _csv_safe("、".join(r.categories)),
+            _csv_safe(r.oil_spec),
+            r.cost,
+            len(r.photo_names),
+            _csv_safe(r.notes),
+        ])
 
     display_name = f"{vehicle.name}_{datetime.now().strftime('%Y%m%d')}_保養履歷.csv"
     resp = Response(buf.getvalue(), mimetype="text/csv")
@@ -279,7 +328,9 @@ def download_backup(filename: str):
 # =============================================================================
 @api_bp.route("/parts/<int:part_id>/stock", methods=["PUT"])
 def update_part_stock(part_id: int):
-    payload = request.get_json(silent=True) or {}
+    payload = _json_dict()
+    if payload is None:
+        return jsonify({"error": "請求內容須為 JSON 物件"}), 400
     if "delta" in payload and payload.get("delta") is not None:
         try:
             delta = int(payload.get("delta"))
@@ -316,9 +367,8 @@ def create_record(vehicle_id: int):
         data = {
             "date": form.get("date", ""),
             "odometer": int(form.get("odometer") or 0),
-            # 單次保養多項目：categories 為 JSON 陣列 / 逗號分隔字串；未傳時退回舊版 category 單項
-            "categories": _parse_keep_photos(form.get("categories")),
-            "category": form.get("category", ""),
+            # 單次保養多項目：categories 為 JSON 陣列 / 分隔字串；空值時退回舊版 category
+            "categories": _parse_categories(form.get("categories"), form.get("category")),
             "oil_spec": form.get("oil_spec", ""),
             "cost": float(form.get("cost") or 0),
             "notes": form.get("notes", ""),
@@ -345,21 +395,21 @@ def update_record(record_id: int):
     form = request.form
     photos = request.files.getlist("photos")
     keep_photos = _parse_keep_photos(form.get("keep_photos"))
-    vehicle_id = int(form.get("vehicle_id") or existing.vehicle_id)
-
-    # 保養項目：優先使用 categories 清單；未傳時以舊版 category 欄位（有值才覆寫，否則維持原清單）
-    cats = _parse_keep_photos(form.get("categories"))
-    if cats is None:
-        legacy_cat = form.get("category")
-        cats = [legacy_cat.strip()] if legacy_cat and legacy_cat.strip() else list(existing.categories)
 
     try:
+        vehicle_id = int(form.get("vehicle_id") or existing.vehicle_id)
+        if not VehicleModel.get(vehicle_id):
+            return jsonify({"error": "找不到目標車輛"}), 404
+
+        cats = _parse_categories(form.get("categories"), form.get("category"), fallback=existing.categories)
+        raw_odo = form.get("odometer")
+        raw_cost = form.get("cost")
         data = {
             "date": form.get("date", existing.date),
-            "odometer": int(form.get("odometer") if form.get("odometer") is not None else existing.odometer),
+            "odometer": int(raw_odo) if (raw_odo is not None and str(raw_odo).strip() != "") else existing.odometer,
             "categories": cats,
             "oil_spec": form.get("oil_spec", existing.oil_spec),
-            "cost": float(form.get("cost") if form.get("cost") is not None else existing.cost),
+            "cost": float(raw_cost) if (raw_cost is not None and str(raw_cost).strip() != "") else existing.cost,
             "notes": form.get("notes", existing.notes),
         }
         rec = RecordController.save(
@@ -369,6 +419,8 @@ def update_record(record_id: int):
             edit_id=record_id,
             keep_photos=keep_photos,
         )
+    except LookupError as e:
+        return jsonify({"error": str(e)}), 404
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     except Exception as e:
@@ -433,19 +485,22 @@ def update_part(part_id: int):
     form = request.form
     photos = request.files.getlist("photos")
     keep_photos = _parse_keep_photos(form.get("keep_photos"))
-    vehicle_id = int(form.get("vehicle_id") or existing.vehicle_id)
 
-    data = {
-        "name": form.get("name", existing.name),
-        "part_number": form.get("part_number", existing.part_number),
-        "category": form.get("category", existing.category),
-        "spec": form.get("spec", existing.spec),
-        "reference_price": form.get("reference_price") if form.get("reference_price") is not None else existing.reference_price,
-        "notes": form.get("notes", existing.notes),
-        "stock_qty": form.get("stock_qty") if form.get("stock_qty") is not None else existing.stock_qty,
-        "reorder_point": form.get("reorder_point") if form.get("reorder_point") is not None else existing.reorder_point,
-    }
     try:
+        vehicle_id = int(form.get("vehicle_id") or existing.vehicle_id)
+        if not VehicleModel.get(vehicle_id):
+            return jsonify({"error": "找不到目標車輛"}), 404
+
+        data = {
+            "name": form.get("name", existing.name),
+            "part_number": form.get("part_number", existing.part_number),
+            "category": form.get("category", existing.category),
+            "spec": form.get("spec", existing.spec),
+            "reference_price": form.get("reference_price") if form.get("reference_price") is not None else existing.reference_price,
+            "notes": form.get("notes", existing.notes),
+            "stock_qty": form.get("stock_qty") if form.get("stock_qty") is not None else existing.stock_qty,
+            "reorder_point": form.get("reorder_point") if form.get("reorder_point") is not None else existing.reorder_point,
+        }
         part, err = PartController.save(
             vehicle_id=vehicle_id,
             data=data,
@@ -453,6 +508,8 @@ def update_part(part_id: int):
             edit_id=part_id,
             keep_photos=keep_photos,
         )
+    except LookupError as e:
+        return jsonify({"error": str(e)}), 404
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     except Exception as e:

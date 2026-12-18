@@ -2,13 +2,23 @@
  * API 封裝模組：負責與後端 Flask REST API 通訊
  */
 
-import { enqueueMutation, newClientUuid, updateOutboxItem } from "./offlineStore.js";
+import {
+  enqueueMutation,
+  newClientUuid,
+  updateOutboxItem,
+  removeOutboxByPredicate,
+} from "./offlineStore.js";
 import { buildOutboxRequest } from "./outboxRequest.js";
 
 // 單一請求逾時（含大照片上傳與 AI 啟動），避免斷線時 fetch 永遠 pending
 const REQUEST_TIMEOUT_MS = 60000;
 // 可離線暫存的寫入操作逾時（筆電關機時不必苦等 60 秒即可轉存手機）
 const OFFLINE_CAPABLE_TIMEOUT_MS = 6000;
+
+function offlineTimeoutMs(hasFiles = false) {
+  const isKnownOffline = document.body.classList.contains("is-offline") || navigator.onLine === false;
+  return isKnownOffline ? 2000 : hasFiles ? 15000 : OFFLINE_CAPABLE_TIMEOUT_MS;
+}
 
 // 連線狀態事件：讓 UI 顯示「離線檢視模式」（資料來自 Service Worker 快取）
 function emitConnectivity(offline, cachedAt = null) {
@@ -105,14 +115,17 @@ export const api = {
 
   async updateVehicleOdometer(vehicleId, odometer) {
     const clientUuid = newClientUuid();
-    const isKnownOffline = document.body.classList.contains("is-offline") || navigator.onLine === false;
     try {
-      return await requestJson(`/api/vehicles/${vehicleId}/odometer`, {
+      const res = await requestJson(`/api/vehicles/${vehicleId}/odometer`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ odometer }),
-        timeoutMs: isKnownOffline ? 2000 : OFFLINE_CAPABLE_TIMEOUT_MS,
+        timeoutMs: offlineTimeoutMs(false),
       });
+      await removeOutboxByPredicate(
+        (it) => it.type === "update_odometer" && Number(it.vehicle_id) === Number(vehicleId)
+      );
+      return res;
     } catch (err) {
       if (!err.isNetworkError) throw err;
       await enqueueMutation({
@@ -132,13 +145,11 @@ export const api = {
     const clientUuid = formData.get("client_uuid") || newClientUuid();
     formData.set("client_uuid", clientUuid);
     const files = formData.getAll("photos").filter((f) => f && f.size > 0);
-    const isKnownOffline = document.body.classList.contains("is-offline") || navigator.onLine === false;
-    const timeoutMs = isKnownOffline ? 2000 : files.length ? 15000 : OFFLINE_CAPABLE_TIMEOUT_MS;
     try {
       return await requestJson(`/api/vehicles/${vehicleId}/records`, {
         method: "POST",
         body: formData,
-        timeoutMs,
+        timeoutMs: offlineTimeoutMs(files.length > 0),
       });
     } catch (err) {
       if (!err.isNetworkError) throw err;
@@ -195,25 +206,30 @@ export const api = {
 
     if (String(recordId).startsWith("pending-")) {
       const clientUuid = String(recordId).slice("pending-".length);
-      await updateOutboxItem(clientUuid, {
+      const updated = await updateOutboxItem(clientUuid, {
         vehicle_id: vehicleId,
         payload,
         files,
       });
+      if (!updated) {
+        throw new Error("此筆待上傳紀錄已同步至主機，請重新整理後再編輯");
+      }
       return {
         queued: true,
         message: "已更新手機上的待上傳保養紀錄（筆電開機後自動上傳）",
       };
     }
 
-    const isKnownOffline = document.body.classList.contains("is-offline") || navigator.onLine === false;
-    const timeoutMs = isKnownOffline ? 2000 : files.length ? 15000 : OFFLINE_CAPABLE_TIMEOUT_MS;
     try {
-      return await requestJson(`/api/records/${recordId}`, {
+      const res = await requestJson(`/api/records/${recordId}`, {
         method: "PUT",
         body: formData,
-        timeoutMs,
+        timeoutMs: offlineTimeoutMs(files.length > 0),
       });
+      await removeOutboxByPredicate(
+        (it) => it.type === "update_record" && Number(it.payload?.record_id) === Number(recordId)
+      );
+      return res;
     } catch (err) {
       if (!err.isNetworkError) throw err;
       await enqueueMutation({
@@ -233,23 +249,25 @@ export const api = {
     }
   },
 
-  deleteRecord(recordId) {
-    return requestJson(`/api/records/${recordId}`, {
+  async deleteRecord(recordId) {
+    const res = await requestJson(`/api/records/${recordId}`, {
       method: "DELETE",
     });
+    await removeOutboxByPredicate(
+      (it) => it.type === "update_record" && Number(it.payload?.record_id) === Number(recordId)
+    );
+    return res;
   },
 
   async createPart(vehicleId, formData) {
     const clientUuid = formData.get("client_uuid") || newClientUuid();
     formData.set("client_uuid", clientUuid);
     const files = formData.getAll("photos").filter((f) => f && f.size > 0);
-    const isKnownOffline = document.body.classList.contains("is-offline") || navigator.onLine === false;
-    const timeoutMs = isKnownOffline ? 2000 : files.length ? 15000 : OFFLINE_CAPABLE_TIMEOUT_MS;
     try {
       return await requestJson(`/api/vehicles/${vehicleId}/parts`, {
         method: "POST",
         body: formData,
-        timeoutMs,
+        timeoutMs: offlineTimeoutMs(files.length > 0),
       });
     } catch (err) {
       if (!err.isNetworkError) throw err;
@@ -298,25 +316,32 @@ export const api = {
 
     if (String(partId).startsWith("pending-")) {
       const clientUuid = String(partId).slice("pending-".length);
-      await updateOutboxItem(clientUuid, {
+      const updated = await updateOutboxItem(clientUuid, {
         vehicle_id: vehicleId,
         payload,
         files,
       });
+      if (!updated) {
+        throw new Error("此筆待上傳零件已同步至主機，請重新整理後再編輯");
+      }
       return {
         queued: true,
         message: "已更新手機上的待上傳零件（筆電開機後自動上傳）",
       };
     }
 
-    const isKnownOffline = document.body.classList.contains("is-offline") || navigator.onLine === false;
-    const timeoutMs = isKnownOffline ? 2000 : files.length ? 15000 : OFFLINE_CAPABLE_TIMEOUT_MS;
     try {
-      return await requestJson(`/api/parts/${partId}`, {
+      const res = await requestJson(`/api/parts/${partId}`, {
         method: "PUT",
         body: formData,
-        timeoutMs,
+        timeoutMs: offlineTimeoutMs(files.length > 0),
       });
+      await removeOutboxByPredicate(
+        (it) =>
+          (it.type === "update_part" || it.type === "adjust_stock") &&
+          Number(it.payload?.part_id) === Number(partId)
+      );
+      return res;
     } catch (err) {
       if (!err.isNetworkError) throw err;
       await enqueueMutation({
@@ -336,39 +361,39 @@ export const api = {
     }
   },
 
-  deletePart(partId) {
-    return requestJson(`/api/parts/${partId}`, {
+  async deletePart(partId) {
+    const res = await requestJson(`/api/parts/${partId}`, {
       method: "DELETE",
     });
-  },
-
-  setPartStock(partId, stockQty) {
-    return requestJson(`/api/parts/${partId}/stock`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ stock_qty: stockQty }),
-    });
+    await removeOutboxByPredicate(
+      (it) =>
+        (it.type === "update_part" || it.type === "adjust_stock") &&
+        Number(it.payload?.part_id) === Number(partId)
+    );
+    return res;
   },
 
   async adjustPartStock(partId, delta, meta = {}) {
     if (String(partId).startsWith("pending-")) {
       const clientUuid = String(partId).slice("pending-".length);
-      await updateOutboxItem(clientUuid, {
+      const updated = await updateOutboxItem(clientUuid, {
         stockDelta: Number(delta) || 0,
       });
+      if (!updated) {
+        throw new Error("此筆待上傳零件已同步至主機，請重新整理後再調整庫存");
+      }
       return {
         queued: true,
         message: "已更新手機上的待上傳零件庫存",
       };
     }
     const clientUuid = newClientUuid();
-    const isKnownOffline = document.body.classList.contains("is-offline") || navigator.onLine === false;
     try {
       return await requestJson(`/api/parts/${partId}/stock`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ delta, client_uuid: clientUuid }),
-        timeoutMs: isKnownOffline ? 2000 : OFFLINE_CAPABLE_TIMEOUT_MS,
+        timeoutMs: offlineTimeoutMs(false),
       });
     } catch (err) {
       if (!err.isNetworkError) throw err;

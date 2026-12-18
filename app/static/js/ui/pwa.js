@@ -13,6 +13,7 @@ import {
   removeOutboxItem,
   markOutboxItemFailed,
   resetFailedOutboxItems,
+  clearFailedOutboxItems,
 } from "../offlineStore.js";
 import { icon } from "../icons.js";
 import { showToast } from "./toast.js";
@@ -128,9 +129,11 @@ async function refreshBanner() {
   const failedItems = items.filter((i) => i.status === "failed");
 
   if (isSyncing) {
-    textEl.textContent = `正在將手機暫存的 ${pendingItems.length} 筆資料上傳至車庫主機...`;
-    if (retryBtn) retryBtn.disabled = true;
-    banner.classList.remove("hidden");
+    if (pendingItems.length > 0) {
+      textEl.textContent = `正在將手機暫存的 ${pendingItems.length} 筆資料上傳至車庫主機...`;
+      if (retryBtn) retryBtn.disabled = true;
+      banner.classList.remove("hidden");
+    }
     return;
   }
 
@@ -138,11 +141,15 @@ async function refreshBanner() {
 
   if (failedItems.length > 0) {
     const firstErr = failedItems[0].error || "資料驗證失敗";
-    textEl.textContent = `有 ${failedItems.length} 筆離線資料同步失敗（${firstErr}），可刪除該筆待上傳項目或點右側重試`;
-    if (retryBtn) retryBtn.innerHTML = `${icon("refresh", 14)} 重試同步`;
+    textEl.textContent = `有 ${failedItems.length} 筆離線資料同步失敗（${firstErr}），可點右側重試或按 Shift+點擊清除失敗項目`;
+    if (retryBtn) {
+      retryBtn.innerHTML = `${icon("refresh", 14)} 重試同步`;
+      retryBtn.title = "重試失敗項目（按住 Shift 點擊可清除失敗項目）";
+    }
     banner.classList.remove("hidden");
     return;
   }
+  if (retryBtn) retryBtn.title = "";
 
   if (isOffline) {
     const when = formatCachedAt(lastCachedAt);
@@ -202,6 +209,7 @@ export async function syncOutbox({ silent = false } = {}) {
     return await run();
   } finally {
     isSyncing = false;
+    await refreshBanner();
   }
 }
 
@@ -277,7 +285,15 @@ function initConnectivityAndSync() {
     refreshBanner();
   });
 
-  document.getElementById("btn-offline-retry")?.addEventListener("click", async () => {
+  document.getElementById("btn-offline-retry")?.addEventListener("click", async (e) => {
+    if (e.shiftKey) {
+      const ok = window.confirm("確定要清除所有同步失敗的離線佇列項目嗎？");
+      if (!ok) return;
+      await clearFailedOutboxItems();
+      showToast("已清除失敗的離線項目", "success");
+      if (onReconnectCallback) await onReconnectCallback();
+      return;
+    }
     await resetFailedOutboxItems();
     await syncOutbox({ silent: false });
   });

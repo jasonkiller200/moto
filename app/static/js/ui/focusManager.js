@@ -74,12 +74,36 @@ export function closeModal(el) {
   el._lastFocusedEl = null;
 }
 
-// 全域 Esc：只回應「最上層」開啟中的對話框
+// 全域 Esc 與 Tab 焦點鎖定：只回應「最上層」開啟中的對話框
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || openStack.length === 0) return;
+  if (openStack.length === 0) return;
   const top = openStack[openStack.length - 1];
-  const closeFn = closeRegistry.get(top);
-  if (typeof closeFn === "function") {
-    closeFn();
+
+  if (e.key === "Escape") {
+    const closeFn = closeRegistry.get(top);
+    if (typeof closeFn === "function") {
+      closeFn();
+    }
+    return;
+  }
+
+  if (e.key === "Tab") {
+    const focusables = Array.from(top.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+      (el) => el.offsetParent !== null
+    );
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey) {
+      if (document.activeElement === first || !top.contains(document.activeElement)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else {
+      if (document.activeElement === last || !top.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
   }
 });

@@ -9,6 +9,7 @@ env/
 __pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
 
 # Local SQLite database & uploaded media
 garage_maintenance.db

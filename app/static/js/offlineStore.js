@@ -114,6 +114,7 @@ export async function enqueueMutation({ client_uuid, type, vehicle_id, payload, 
   let finalUuid = client_uuid || newClientUuid();
 
   // 若針對同一筆既有紀錄 / 零件重複離線編輯，直接覆寫佇列中的同一筆修改項目
+  const obsoleteUuids = [];
   if (type === "update_record" || type === "update_part" || type === "update_odometer") {
     const existing = await new Promise((resolve) => {
       const tx = db.transaction(STORE_OUTBOX, "readonly");
@@ -131,6 +132,14 @@ export async function enqueueMutation({ client_uuid, type, vehicle_id, payload, 
     if (match) {
       finalUuid = match.client_uuid;
     }
+    // update_part 已包含最新 stock_qty 快照，清除該零件先前累積的 adjust_stock 以免亂序套用
+    if (type === "update_part") {
+      for (const it of existing) {
+        if (it.type === "adjust_stock" && Number(it.payload?.part_id) === Number(payload?.part_id)) {
+          obsoleteUuids.push(it.client_uuid);
+        }
+      }
+    }
   }
 
   const item = {
@@ -145,7 +154,11 @@ export async function enqueueMutation({ client_uuid, type, vehicle_id, payload, 
   };
   await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_OUTBOX, "readwrite");
-    tx.objectStore(STORE_OUTBOX).put(item);
+    const store = tx.objectStore(STORE_OUTBOX);
+    for (const u of obsoleteUuids) {
+      store.delete(u);
+    }
+    store.put(item);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -229,6 +242,38 @@ export async function removeOutboxItem(client_uuid) {
   });
   db.close();
   notifyOutboxChanged();
+}
+
+export async function removeOutboxByPredicate(predicate) {
+  if (typeof predicate !== "function") return 0;
+  try {
+    const db = await openOfflineDb();
+    let removed = 0;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_OUTBOX, "readwrite");
+      const store = tx.objectStore(STORE_OUTBOX);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        for (const it of req.result || []) {
+          if (predicate(it)) {
+            store.delete(it.client_uuid);
+            removed++;
+          }
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    if (removed > 0) notifyOutboxChanged();
+    return removed;
+  } catch (_) {
+    return 0;
+  }
+}
+
+export async function clearFailedOutboxItems() {
+  return removeOutboxByPredicate((it) => it.status === "failed");
 }
 
 export async function markOutboxItemFailed(client_uuid, errorMsg) {
@@ -442,10 +487,16 @@ export async function applyOutboxOverlay(vehicleId, data) {
   }
   const totalCost = allRecords.reduce((acc, r) => acc + (Number(r.cost) || 0), 0);
 
+  // 離線疊加後同步重算保養到期提醒與車檢剩餘天數，避免畫面停在快取時的舊狀態
+  const recomputedDue = recomputeDueItemsLocal(allRecords, data.vehicle?.maintenance_rules, latestOdo);
+  const recomputedInspection = recomputeInspectionLocal(data.inspection);
+
   return {
     ...data,
     records: allRecords,
     parts: allParts,
+    due_items: recomputedDue,
+    inspection: recomputedInspection,
     stats: {
       ...(data.stats || {}),
       total_records: allRecords.length,
@@ -455,4 +506,74 @@ export async function applyOutboxOverlay(vehicleId, data) {
       total_parts: allParts.length,
     },
   };
+}
+
+function parseLocalIsoDate(dateStr) {
+  const m = String(dateStr || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+function recomputeDueItemsLocal(records, rules, latestOdo) {
+  if (!rules || typeof rules !== "object") return [];
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const odoNow = Math.max(0, Number(latestOdo) || 0);
+  const rank = { overdue: 0, soon: 1, ok: 2 };
+  const items = [];
+
+  for (const [cat, rule] of Object.entries(rules)) {
+    if (!rule || typeof rule !== "object") continue;
+    const kmInterval = Math.max(0, parseInt(rule.km || 0, 10) || 0);
+    const dayInterval = Math.max(0, parseInt(rule.days || 0, 10) || 0);
+    if (kmInterval <= 0 && dayInterval <= 0) continue;
+
+    let last = null;
+    for (const r of records || []) {
+      const cats = Array.isArray(r.categories) ? r.categories : r.category ? [r.category] : [];
+      if (!cats.includes(cat)) continue;
+      if (
+        !last ||
+        Number(r.odometer) > Number(last.odometer) ||
+        (Number(r.odometer) === Number(last.odometer) && String(r.date || "") > String(last.date || ""))
+      ) {
+        last = r;
+      }
+    }
+    if (!last) continue;
+
+    const lastDate = parseLocalIsoDate(last.date);
+    const kmSince = Math.max(0, odoNow - (Number(last.odometer) || 0));
+    const daysSince = lastDate ? Math.max(0, Math.floor((today - lastDate) / 86400000)) : 0;
+    const overdue =
+      (kmInterval > 0 && kmSince >= kmInterval) || (dayInterval > 0 && daysSince >= dayInterval);
+    const soon =
+      !overdue &&
+      ((kmInterval > 0 && kmSince >= kmInterval * 0.8) || (dayInterval > 0 && daysSince >= dayInterval * 0.8));
+
+    items.push({
+      category: cat,
+      km_interval: kmInterval,
+      day_interval: dayInterval,
+      last_date: last.date,
+      last_odometer: Number(last.odometer) || 0,
+      km_since: kmSince,
+      days_since: daysSince,
+      status: overdue ? "overdue" : soon ? "soon" : "ok",
+    });
+  }
+
+  items.sort((a, b) => rank[a.status] - rank[b.status] || a.category.localeCompare(b.category));
+  return items;
+}
+
+function recomputeInspectionLocal(inspection) {
+  if (!inspection || !inspection.due_date) return inspection;
+  const due = parseLocalIsoDate(inspection.due_date);
+  if (!due) return inspection;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const daysLeft = Math.floor((due - today) / 86400000);
+  const status = daysLeft < 0 ? "overdue" : daysLeft <= 30 ? "soon" : "ok";
+  return { ...inspection, days_left: daysLeft, status };
 }

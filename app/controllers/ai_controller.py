@@ -11,9 +11,11 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from config import BASE_DIR, MEDIA_DIR
@@ -61,6 +63,7 @@ if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
 # 非同步背景任務佇列（解決手機區網瀏覽器因長連線逾時或螢幕休眠導致 fetch 中斷的問題）
 _JOBS_LOCK = threading.Lock()
 _CHAT_JOBS: dict[str, dict[str, Any]] = {}
+_AI_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ai-chat")
 
 # SDK 單輪對話逾時（秒）：harness/WebSocket 卡死時取消並回收子程序，避免永久洩漏
 SDK_CHAT_TIMEOUT_SECONDS = 180
@@ -453,11 +456,15 @@ class AiController:
                             files_to_remove.append(fname)
                 except Exception:
                     pass
+            conn.execute("DELETE FROM ai_jobs WHERE session_id = ?", (int(session_id),))
             conn.execute("DELETE FROM ai_messages WHERE session_id = ?", (int(session_id),))
             conn.execute("DELETE FROM ai_sessions WHERE id = ?", (int(session_id),))
 
         for fname in files_to_remove:
-            fpath = os.path.join(MEDIA_DIR, fname)
+            safe_name = os.path.basename(str(fname))
+            if not safe_name:
+                continue
+            fpath = os.path.join(MEDIA_DIR, safe_name)
             if os.path.isfile(fpath):
                 try:
                     os.remove(fpath)
@@ -742,6 +749,7 @@ class AiController:
                 disabled_tools=[
                     BuiltinTools.CREATE_FILE,
                     BuiltinTools.EDIT_FILE,
+                    BuiltinTools.VIEW_FILE,
                     BuiltinTools.RUN_COMMAND,
                     BuiltinTools.FIND_FILE,
                     BuiltinTools.LIST_DIR,
@@ -824,98 +832,85 @@ class AiController:
 
         executed_tools = ["載入車庫即時快照"]
         attachment_instructions = ""
-        copied_files: list[str] = []
-
-        if attachments:
-            att_lines = []
-            for att in attachments:
-                src_path = os.path.abspath(
-                    att.get("abs_path") or os.path.join(MEDIA_DIR, att.get("filename", ""))
-                )
-                orig_name = att.get("original_name", "檔案")
-                ext = os.path.splitext(orig_name)[1].lower()
-                is_img = bool(att.get("is_image"))
-                label = f"AI 視覺辨識 ({orig_name})" if is_img else f"AI 文件解析 ({orig_name})"
-                if label not in executed_tools:
-                    executed_tools.append(label)
-
-                if ext in TEXT_INLINE_EXTS and os.path.isfile(src_path):
-                    try:
-                        with open(src_path, "r", encoding="utf-8", errors="replace") as f:
-                            text_snippet = f.read(16000)
-                        att_lines.append(
-                            f"- 文字文件【{orig_name}】內容如下：\n```\n{text_snippet}\n```"
-                        )
-                        continue
-                    except Exception:
-                        pass
-
-                # 二進位媒體（圖片/PDF）：複製進本 job 專屬的空 workspace（即 CLI 的 cwd），
-                # agent 僅能讀到本次附件，不需 --add-dir 授權整個資料夾，也不需
-                # --dangerously-skip-permissions 自動核准所有權限（防範上傳文件內嵌指令
-                # 觸發任意命令執行，prompt injection → 主機代碼執行）。
-                saved_name = os.path.basename(att.get("filename") or os.path.basename(src_path))
-                ws_path = os.path.join(EMPTY_CLI_WS_DIR, saved_name)
-                try:
-                    shutil.copy2(src_path, ws_path)
-                    copied_files.append(ws_path)
-                except OSError as copy_exc:
-                    logger.warning("複製附件至 CLI workspace 失敗 (%s): %s", orig_name, copy_exc)
-                abs_path = ws_path if os.path.isfile(ws_path) else src_path
-
-                kind_str = "圖片檔案" if is_img else "文件檔案 (PDF)"
-                att_lines.append(
-                    f"- {kind_str}【{orig_name}】：完整路徑為 `{abs_path}`（請務必先檢視讀取此檔案內容以進行辨識與診斷）"
-                )
-
-            if att_lines:
-                attachment_instructions = (
-                    "\n=== 使用者本次隨附上傳的圖片 / 文件 ===\n"
-                    + "\n".join(att_lines)
-                    + "\n"
-                )
-
-        full_prompt = (
-            f"{system_prompt}\n"
-            f"{attachment_instructions}\n"
-            f"=== 使用者最新提問 ===\n{message}\n\n"
-            "請根據上方車庫即時資料庫快照、隨附圖片/文件內容與對話脈絡，直接以繁體中文專業回覆使用者："
-        )
-
-        cmd = [
-            cli_path,
-            "-p",
-            full_prompt,
-            "--output-format",
-            "text",
-            "--disable-slash-commands",
-            "--effort",
-            "low",
-        ]
-        # 安全原則：不傳 --dangerously-skip-permissions（自動核准所有權限＝任意命令執行面）、
-        # 也不傳 --add-dir 授權整個 MEDIA_DIR；附件已複製進 cwd（空 workspace），
-        # 非互動 -p 模式下 workspace 外的權限請求會被自動拒絕。
-
-        run_kwargs: dict[str, Any] = {
-            "cwd": EMPTY_CLI_WS_DIR,
-            "capture_output": True,
-            "text": True,
-            "encoding": "utf-8",
-            "errors": "replace",
-            "timeout": 150,
-        }
-        if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
-            run_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        os.makedirs(AI_SESSIONS_DIR, exist_ok=True)
+        job_ws_dir = tempfile.mkdtemp(prefix="cli_job_", dir=AI_SESSIONS_DIR)
 
         try:
+            if attachments:
+                att_lines = []
+                for att in attachments:
+                    src_path = os.path.abspath(
+                        att.get("abs_path") or os.path.join(MEDIA_DIR, os.path.basename(att.get("filename", "")))
+                    )
+                    orig_name = att.get("original_name", "檔案")
+                    ext = os.path.splitext(orig_name)[1].lower()
+                    is_img = bool(att.get("is_image"))
+                    label = f"AI 視覺辨識 ({orig_name})" if is_img else f"AI 文件解析 ({orig_name})"
+                    if label not in executed_tools:
+                        executed_tools.append(label)
+
+                    if ext in TEXT_INLINE_EXTS and os.path.isfile(src_path):
+                        try:
+                            with open(src_path, "r", encoding="utf-8", errors="replace") as f:
+                                text_snippet = f.read(16000)
+                            att_lines.append(
+                                f"- 文字文件【{orig_name}】內容如下：\n```\n{text_snippet}\n```"
+                            )
+                            continue
+                        except Exception:
+                            pass
+
+                    saved_name = os.path.basename(att.get("filename") or os.path.basename(src_path))
+                    ws_path = os.path.join(job_ws_dir, saved_name)
+                    try:
+                        shutil.copy2(src_path, ws_path)
+                    except OSError as copy_exc:
+                        logger.warning("複製附件至 CLI workspace 失敗 (%s): %s", orig_name, copy_exc)
+                        continue
+
+                    kind_str = "圖片檔案" if is_img else "文件檔案 (PDF)"
+                    att_lines.append(
+                        f"- {kind_str}【{orig_name}】：完整路徑為 `{ws_path}`（請務必先檢視讀取此檔案內容以進行辨識與診斷）"
+                    )
+
+                if att_lines:
+                    attachment_instructions = (
+                        "\n=== 使用者本次隨附上傳的圖片 / 文件 ===\n"
+                        + "\n".join(att_lines)
+                        + "\n"
+                    )
+
+            full_prompt = (
+                f"{system_prompt}\n"
+                f"{attachment_instructions}\n"
+                f"=== 使用者最新提問 ===\n{message}\n\n"
+                "請根據上方車庫即時資料庫快照、隨附圖片/文件內容與對話脈絡，直接以繁體中文專業回覆使用者："
+            )
+
+            cmd = [
+                cli_path,
+                "-p",
+                full_prompt,
+                "--output-format",
+                "text",
+                "--disable-slash-commands",
+                "--effort",
+                "low",
+            ]
+            run_kwargs: dict[str, Any] = {
+                "cwd": job_ws_dir,
+                "capture_output": True,
+                "text": True,
+                "encoding": "utf-8",
+                "errors": "replace",
+                "timeout": 150,
+            }
+            if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+                run_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
             proc = subprocess.run(cmd, **run_kwargs)
         finally:
-            # 清理本次複製進 workspace 的附件，避免堆積
-            for p in copied_files:
-                try:
-                    os.remove(p)
-                except OSError:
-                    pass
+            shutil.rmtree(job_ws_dir, ignore_errors=True)
 
         if proc.returncode != 0:
             err_msg = (proc.stderr or proc.stdout or "").strip()
@@ -1129,8 +1124,7 @@ class AiController:
                         _CHAT_JOBS[job_id]["error"] = str(exc)
                 cls._finish_job_in_db(job_id, "error", str(exc))
 
-        t = threading.Thread(target=_worker, daemon=True)
-        t.start()
+        _AI_EXECUTOR.submit(_worker)
         return {
             "job_id": job_id,
             "session_id": active_session_id,

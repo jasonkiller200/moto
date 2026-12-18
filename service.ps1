@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Moto Garage Maintenance System - Background Service & Auto-Start Manager (service.ps1)
 
@@ -64,27 +64,49 @@ function Get-WatchdogProcess {
     }
 }
 
+function Test-IsMotoProcess {
+    param([int]$ProcessId)
+    $proc = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+    if (-not $proc -or $proc.ProcessName -notlike "python*") { return $false }
+    try {
+        $cim = Get-CimInstance Win32_Process -Filter "ProcessId = $ProcessId" -ErrorAction Stop
+        if ($cim -and $cim.CommandLine) {
+            return ($cim.CommandLine -match [regex]::Escape($RunScript))
+        }
+    } catch {
+        # CIM 不可用（例如受限沙盒）時退回比對 python* 名稱
+        return $true
+    }
+    return $true
+}
+
 function Get-ServiceProcess {
     if (Test-Path $PidFile) {
         $rawPid = (Get-Content $PidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
         if ($null -ne $rawPid) {
             $rawPid = $rawPid.Trim()
             if ($rawPid -match '^\d+$') {
-                $proc = Get-Process -Id ([int]$rawPid) -ErrorAction SilentlyContinue
-                if ($proc -and $proc.ProcessName -like "python*") {
-                    return $proc
+                $pidNum = [int]$rawPid
+                if (Test-IsMotoProcess -ProcessId $pidNum) {
+                    return (Get-Process -Id $pidNum -ErrorAction SilentlyContinue)
                 }
             }
         }
     }
     $listenPid = Get-ListeningPid
-    if ($listenPid) {
-        $proc = Get-Process -Id $listenPid -ErrorAction SilentlyContinue
-        if ($proc) {
-            return $proc
-        }
+    if ($listenPid -and (Test-IsMotoProcess -ProcessId $listenPid)) {
+        return (Get-Process -Id $listenPid -ErrorAction SilentlyContinue)
     }
     return $null
+}
+
+function Test-ServiceHealth {
+    try {
+        $resp = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/api/health" -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop
+        return ($resp.StatusCode -eq 200)
+    } catch {
+        return $false
+    }
 }
 
 function Start-MotoService {
@@ -98,11 +120,11 @@ function Start-MotoService {
     }
     try {
         $null = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
-            CommandLine      = "$PythonwExe $RunScript"
+            CommandLine      = "`"$PythonwExe`" `"$RunScript`""
             CurrentDirectory = $ProjectDir
         } -ErrorAction Stop
     } catch {
-        Start-Process -FilePath $PythonwExe -ArgumentList $RunScript -WorkingDirectory $ProjectDir
+        Start-Process -FilePath $PythonwExe -ArgumentList "`"$RunScript`"" -WorkingDirectory $ProjectDir
     }
     # 輪詢等待服務啟動完成（最多等 8 秒），避免 Flask 載入耗時（約 4~6 秒）而誤報 [WARN]
     $proc = $null
@@ -162,9 +184,11 @@ function Start-MotoWatchdog {
 
 function Watch-MotoService {
     Write-Host "[WATCH] Watchdog running: checks every $WatchInterval s, auto-restarts if service is down (Ctrl+C to exit)." -ForegroundColor Cyan
+    $unhealthyStreak = 0
     while ($true) {
         $proc = Get-ServiceProcess
         if (-not $proc) {
+            $unhealthyStreak = 0
             if (Get-ListeningPid) {
                 # port 被「其他」程序佔用 → 別重複啟動（避免 crash loop）
                 Write-Host "[WATCH] $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') Port $Port held by another process; skipping restart." -ForegroundColor Yellow
@@ -176,6 +200,19 @@ function Watch-MotoService {
                     Write-Host "[WATCH] Restart failed: $_ (will retry next round)" -ForegroundColor Red
                 }
             }
+        } elseif (-not (Test-ServiceHealth)) {
+            $unhealthyStreak++
+            if ($unhealthyStreak -ge 3) {
+                $unhealthyStreak = 0
+                Write-Host "[WATCH] $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') Health check failed 3 times, restarting..." -ForegroundColor Yellow
+                try {
+                    & taskkill.exe /PID $proc.Id /T /F 2>$null | Out-Null
+                    Start-Sleep -Seconds 1
+                    Start-MotoService
+                } catch {}
+            }
+        } else {
+            $unhealthyStreak = 0
         }
         Start-Sleep -Seconds $WatchInterval
     }

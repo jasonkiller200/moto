@@ -198,7 +198,7 @@ export function renderPartLibrary() {
         </button>
         <div class="row-actions">
           <button type="button" class="btn btn-sm btn-outline btn-edit-part">${icon("pencil", 14)} 編輯</button>
-          <button type="button" class="btn btn-sm btn-danger-outline btn-del-part">${icon("trash", 14)}</button>
+          <button type="button" class="btn btn-sm btn-danger-outline btn-del-part" aria-label="${part._pending ? "移除待上傳零件" : part._pendingEdit ? "放棄待上傳修改" : "刪除零件"}" title="${part._pending ? "從手機待上傳區移除此零件" : part._pendingEdit ? "放棄手機上待上傳的修改" : "刪除此常用零件"}">${icon("trash", 14)}</button>
         </div>
       </div>
     `;
@@ -238,13 +238,21 @@ export function renderPartLibrary() {
       openPartModal(part);
     });
 
-    // 刪除零件（若為手機尚未上傳的新零件，直接從 outbox 移除）
+    // 刪除零件（若為手機待上傳的新零件或待上傳修改，先從 outbox 移除）
     card.querySelector(".btn-del-part").addEventListener("click", async () => {
       if (part._pending && part.client_uuid) {
         const ok = window.confirm(`確定要從手機待上傳清單移除零件「${part.name}」嗎？`);
         if (!ok) return;
         await removeOutboxItem(part.client_uuid);
         showToast("已從待上傳清單移除", "success");
+        if (onPartsChangedCallback) await onPartsChangedCallback();
+        return;
+      }
+      if (part._pendingEdit && part._editClientUuid) {
+        const ok = window.confirm(`確定要放棄零件「${part.name}」在手機上尚未上傳的修改嗎？（主機原本的零件資料不會被刪除）`);
+        if (!ok) return;
+        await removeOutboxItem(part._editClientUuid);
+        showToast("已放棄待上傳的零件修改", "success");
         if (onPartsChangedCallback) await onPartsChangedCallback();
         return;
       }
@@ -289,6 +297,9 @@ async function adjustPartStock(part, delta) {
     renderPartLibrary();
     if (res.queued) {
       showToast(res.message, "success");
+    } else if (part.vehicle_id) {
+      // 線上快調庫存成功後，背景刷新一次 dashboard 讓 Service Worker DATA_CACHE 保持最新庫存
+      fetch(`/api/vehicles/${part.vehicle_id}/dashboard`).catch(() => {});
     }
     const lowNow = updated.reorder_point > 0 && updated.stock_qty <= updated.reorder_point;
     if (lowNow && (Number(part.stock_qty) || 0) > (Number(part.reorder_point) || 0)) {

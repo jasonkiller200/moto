@@ -99,11 +99,11 @@ def _interval_months(reg: date, at: date, v_type: str, cc) -> int | None:
     age = _age_months(reg, at)
     if _is_small_bike(v_type, cc):
         # EPA 機車排氣定期檢驗：出廠滿 5 年每年一次（無每半年段）
-        return SEMI_INTERVAL_MONTHS * 2 if age >= EXEMPT_MONTHS else None
+        return ANNUAL_INTERVAL_MONTHS if age >= EXEMPT_MONTHS else None
     # 自小客車／>250cc 或排氣量未填之機車（第 44 條「一、」）
     if age < EXEMPT_MONTHS:
         return None
-    return SEMI_INTERVAL_MONTHS if age >= SEMI_MONTHS_FROM else SEMI_INTERVAL_MONTHS * 2
+    return SEMI_INTERVAL_MONTHS if age >= SEMI_MONTHS_FROM else ANNUAL_INTERVAL_MONTHS
 
 
 def inspection_status(
@@ -129,20 +129,23 @@ def inspection_status(
 
     today = today or date.today()
     last = parse_date(last_inspect_date)
+    first_due = add_months(reg, EXEMPT_MONTHS)
     overdue = False
 
     if last is not None and last >= reg:
-        # 以最近一次完成車檢為錨點：下次到期 = 完成日 + 該時點應有的間隔
-        # （免檢期完成過車檢時仍保守取 12 個月）
-        interval = _interval_months(reg, last, v_type, cc) or 12
-        due = add_months(last, interval)
+        # 以最近一次完成車檢為錨點：下次到期 = 完成日 + 該時點應有的間隔；
+        # 若於 5 年免檢期內曾做過臨時／過戶檢驗，不應早於法定首檢日（first_due）。
+        interval = _interval_months(reg, last, v_type, cc)
+        if interval is None:
+            due = max(add_months(last, ANNUAL_INTERVAL_MONTHS), first_due)
+        else:
+            due = add_months(last, interval)
     else:
         # 無有效車檢紀錄：以車齡基準日推算首屆期日（二手車等情境），
         # 首屆期日已過仍無紀錄 → 視為逾期，並持續往後推至下一期定期日
-        first_due = add_months(reg, EXEMPT_MONTHS)
         due = first_due
         while due < today:
-            due = add_months(due, _interval_months(reg, due, v_type, cc) or 12)
+            due = add_months(due, _interval_months(reg, due, v_type, cc) or ANNUAL_INTERVAL_MONTHS)
         overdue = first_due < today
 
     days_left = (due - today).days

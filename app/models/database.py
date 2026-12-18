@@ -23,10 +23,7 @@ from config import (
 @contextmanager
 def db():
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    # 先設 busy_timeout，再切 WAL（切 journal_mode 瞬間需獨佔，可等待其他連線釋放）
     conn.execute("PRAGMA busy_timeout=5000")
-    # WAL 讓「讀」與「寫」可並行（Flask threaded + AI 背景執行緒併發時避免 database is locked）
-    conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
     try:
@@ -90,6 +87,7 @@ CREATE TABLE IF NOT EXISTS vehicles (
     issue_date TEXT NOT NULL DEFAULT '',
     first_reg_date TEXT NOT NULL DEFAULT '',
     last_inspect_date TEXT NOT NULL DEFAULT '',
+    cc INTEGER NOT NULL DEFAULT 0,
     maintenance_rules TEXT NOT NULL DEFAULT '{}',
     current_odometer INTEGER NOT NULL DEFAULT 0
 );
@@ -178,19 +176,6 @@ CREATE TABLE IF NOT EXISTS ai_jobs (
 CREATE INDEX IF NOT EXISTS idx_ai_jobs_session ON ai_jobs (session_id, created_at DESC);
 """
 
-VEHICLES_TABLE = """
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT UNIQUE NOT NULL,
-    type TEXT NOT NULL,
-    has_gear_oil INTEGER NOT NULL DEFAULT 0,
-    category_list TEXT,
-    default_spec TEXT,
-    license_plate TEXT NOT NULL DEFAULT '',
-    engine_number TEXT NOT NULL DEFAULT '',
-    manufacture_date TEXT NOT NULL DEFAULT '',
-    issue_date TEXT NOT NULL DEFAULT ''
-"""
-
 RECORDS_TABLE = """
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     vehicle_id INTEGER NOT NULL,
@@ -209,9 +194,13 @@ def init_db() -> None:
     """建表 + 遷移 + 首次啟動 seed（冪等，可每次執行都呼叫）。"""
     os.makedirs(MEDIA_DIR, exist_ok=True)
     with db() as conn:
+        # WAL 模式為持久化資料庫標頭設定，於啟動初始化設定一次即可
+        conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
         _migrate(conn)
         _seed_default_vehicles(conn)
+        # 定期清理超過 30 天的離線同步去重紀錄，避免 sync_mutations 無限膨脹
+        conn.execute("DELETE FROM sync_mutations WHERE created_at < datetime('now', '-30 days')")
 
 
 def _migrate(conn) -> None:

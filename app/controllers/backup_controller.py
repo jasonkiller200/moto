@@ -2,6 +2,8 @@
 搭配所有媒體照片打包成時間戳 zip（存於 backups/ 目錄，僅保留最近 10 份）。"""
 import os
 import sqlite3
+import threading
+import uuid
 import zipfile
 from datetime import datetime
 
@@ -10,32 +12,50 @@ from config import BASE_DIR, DB_PATH, MEDIA_DIR
 BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 MAX_BACKUPS = 10
 BACKUP_PREFIX = "garage_backup_"
+_BACKUP_LOCK = threading.Lock()
 
 
 class BackupController:
     @staticmethod
     def create_backup() -> dict:
-        """執行一次完整備份，回傳 {filename, size, mtime}。"""
-        os.makedirs(BACKUP_DIR, exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        zip_name = f"{BACKUP_PREFIX}{stamp}.zip"
-        zip_path = os.path.join(BACKUP_DIR, zip_name)
-        tmp_db = zip_path + ".db.tmp"
+        """執行一次完整備份，回傳 {filename, size, mtime}。
+        自動剔除明文 API Key、使用暫存檔原子替換並驗證 SQLite 快照完整性。
+        """
+        with _BACKUP_LOCK:
+            os.makedirs(BACKUP_DIR, exist_ok=True)
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            zip_name = f"{BACKUP_PREFIX}{stamp}.zip"
+            zip_path = os.path.join(BACKUP_DIR, zip_name)
+            if os.path.exists(zip_path):
+                zip_name = f"{BACKUP_PREFIX}{stamp}_{uuid.uuid4().hex[:4]}.zip"
+                zip_path = os.path.join(BACKUP_DIR, zip_name)
 
-        try:
-            # SQLite online backup API：即使 WAL 有其他連線在寫入也能取得一致快照
-            src = sqlite3.connect(DB_PATH)
+            tmp_db = f"{zip_path}.{uuid.uuid4().hex[:6]}.db.tmp"
+            tmp_zip = f"{zip_path}.{uuid.uuid4().hex[:6]}.zip.tmp"
+
             try:
-                dst = sqlite3.connect(tmp_db)
+                # SQLite online backup API：分頁備份降低寫入鎖競爭，並確保取得一致快照
+                src = sqlite3.connect(DB_PATH)
                 try:
-                    src.backup(dst)
+                    src.execute("PRAGMA busy_timeout=5000")
+                    dst = sqlite3.connect(tmp_db)
+                    try:
+                        src.backup(dst, pages=100, sleep=0.05)
+                        # 資安脫敏：備份檔不保留明文 Gemini API Key
+                        try:
+                            dst.execute("DELETE FROM settings WHERE key = 'gemini_api_key'")
+                            dst.commit()
+                        except sqlite3.OperationalError:
+                            pass
+                        check = dst.execute("PRAGMA quick_check").fetchone()
+                        if not check or str(check[0]).lower() != "ok":
+                            raise RuntimeError("備份資料庫快照完整性驗證失敗")
+                    finally:
+                        dst.close()
                 finally:
-                    dst.close()
-            finally:
-                src.close()
+                    src.close()
 
-            try:
-                with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
                     zf.write(tmp_db, "garage_maintenance.db")
                     if os.path.isdir(MEDIA_DIR):
                         for root, _dirs, files in os.walk(MEDIA_DIR):
@@ -43,25 +63,27 @@ class BackupController:
                                 full = os.path.join(root, fname)
                                 arc = os.path.relpath(full, BASE_DIR).replace(os.sep, "/")
                                 zf.write(full, arc)
+
+                os.replace(tmp_zip, zip_path)
+                return {
+                    "filename": zip_name,
+                    "size": os.path.getsize(zip_path),
+                    "mtime": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                }
+            except Exception:
+                for p in (tmp_zip, zip_path):
+                    try:
+                        if os.path.exists(p):
+                            os.remove(p)
+                    except OSError:
+                        pass
+                raise
             finally:
                 try:
-                    os.remove(tmp_db)
+                    if os.path.exists(tmp_db):
+                        os.remove(tmp_db)
                 except OSError:
                     pass
-
-            return {
-                "filename": zip_name,
-                "size": os.path.getsize(zip_path),
-                "mtime": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            }
-        except Exception:
-            # 失敗時清殘（避免半成品 zip 佔位）
-            try:
-                if os.path.exists(zip_path):
-                    os.remove(zip_path)
-            except OSError:
-                pass
-            raise
 
     @staticmethod
     def prune_old_backups(keep: int = MAX_BACKUPS) -> None:

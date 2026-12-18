@@ -173,7 +173,7 @@ export function renderRecordList() {
       const moreBadge =
         photos.length > 3
           ? `<button type="button" class="photo-more-badge" data-photo-idx="3">+${photos.length - 3} 張</button>`
-          : `<span class="badge badge-info" style="cursor:pointer;" data-photo-idx="0">${icon("camera", 14)} ${photos.length} 張</span>`;
+          : `<button type="button" class="badge badge-info" style="cursor:pointer;" data-photo-idx="0">${icon("camera", 14)} ${photos.length} 張</button>`;
       photoCellHtml = `<div class="table-photo-stack">${previewThumbs}${moreBadge}</div>`;
     }
 
@@ -202,14 +202,15 @@ export function renderRecordList() {
       <td class="text-right" data-label="操作">
         <div class="row-actions">
           <button type="button" class="btn btn-sm btn-outline btn-edit-rec" title="編輯此筆紀錄">${icon("pencil", 14)} 編輯</button>
-          <button type="button" class="btn btn-sm btn-danger-outline btn-del-rec" title="${rec._pending ? "從手機待上傳區移除此筆紀錄" : "刪除此筆紀錄"}">${icon("trash", 14)}</button>
+          <button type="button" class="btn btn-sm btn-danger-outline btn-del-rec" aria-label="${rec._pending ? "移除待上傳紀錄" : rec._pendingEdit ? "放棄待上傳修改" : "刪除紀錄"}" title="${rec._pending ? "從手機待上傳區移除此筆紀錄" : rec._pendingEdit ? "放棄手機上待上傳的修改" : "刪除此筆紀錄"}">${icon("trash", 14)}</button>
         </div>
       </td>
     `;
 
     // 綁定多張照片檢視燈箱
     tr.querySelectorAll("[data-photo-idx]").forEach((el) => {
-      el.addEventListener("click", () => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
         const idx = Number(el.getAttribute("data-photo-idx") || 0);
         const vehicle = getActiveVehicle();
         openLightbox(photos, idx, `${vehicle ? vehicle.name : ""}｜${rec.label}`);
@@ -238,13 +239,21 @@ export function renderRecordList() {
       renderRecordList();
     });
 
-    // 綁定刪除按鈕（若為手機尚未上傳的離線紀錄，直接從 outbox 移除）
+    // 綁定刪除按鈕（若為手機待上傳紀錄或待上傳修改，先從 outbox 移除）
     tr.querySelector(".btn-del-rec").addEventListener("click", async () => {
       if (rec._pending && rec.client_uuid) {
         const ok = window.confirm(`確定要從手機待上傳清單移除「${rec.label}」嗎？`);
         if (!ok) return;
         await removeOutboxItem(rec.client_uuid);
         showToast("已從待上傳清單移除", "success");
+        if (onRecordsChangedCallback) await onRecordsChangedCallback();
+        return;
+      }
+      if (rec._pendingEdit && rec._editClientUuid) {
+        const ok = window.confirm(`確定要放棄「${rec.label}」在手機上尚未上傳的修改嗎？（主機原本的紀錄不會被刪除）`);
+        if (!ok) return;
+        await removeOutboxItem(rec._editClientUuid);
+        showToast("已放棄待上傳的修改", "success");
         if (onRecordsChangedCallback) await onRecordsChangedCallback();
         return;
       }
