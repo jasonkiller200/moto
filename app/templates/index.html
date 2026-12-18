@@ -16,14 +16,14 @@
   <!-- 專業黑手機修工作站與等寬數據字型 (Inter & JetBrains Mono，自架 woff2) -->
   <link rel="stylesheet" href="/static/css/fonts.css" />
   <!-- 模組化樣式表：依 cascade 順序載入（base → layout → components → records → overlays → responsive → ai-assistant → inventory） -->
-  <link rel="stylesheet" href="/static/css/base.css?v=28" />
-  <link rel="stylesheet" href="/static/css/layout.css?v=28" />
-  <link rel="stylesheet" href="/static/css/components.css?v=28" />
-  <link rel="stylesheet" href="/static/css/records.css?v=28" />
-  <link rel="stylesheet" href="/static/css/overlays.css?v=28" />
-  <link rel="stylesheet" href="/static/css/responsive.css?v=28" />
-  <link rel="stylesheet" href="/static/css/ai-assistant.css?v=28" />
-  <link rel="stylesheet" href="/static/css/inventory.css?v=28" />
+  <link rel="stylesheet" href="/static/css/base.css?v=29" />
+  <link rel="stylesheet" href="/static/css/layout.css?v=29" />
+  <link rel="stylesheet" href="/static/css/components.css?v=29" />
+  <link rel="stylesheet" href="/static/css/records.css?v=29" />
+  <link rel="stylesheet" href="/static/css/overlays.css?v=29" />
+  <link rel="stylesheet" href="/static/css/responsive.css?v=29" />
+  <link rel="stylesheet" href="/static/css/ai-assistant.css?v=29" />
+  <link rel="stylesheet" href="/static/css/inventory.css?v=29" />
 </head>
 <body>
   <!-- 頂部導覽列 -->
@@ -295,6 +295,14 @@
               <button type="button" id="btn-goto-parts-tab" class="link-btn">管理零件庫 →</button>
             </div>
             <div id="quick-parts-chips" class="quick-parts-chips"></div>
+          </div>
+
+          <!-- 帶入有庫存零件時的自動扣庫存清單 -->
+          <div id="part-deduct-box" class="part-deduct-box hidden">
+            <div class="part-deduct-header">
+              <span><span data-icon="package"></span> 儲存時同步扣減零件庫存（若為車行現場叫料可取消勾選）</span>
+            </div>
+            <div id="part-deduct-list" class="part-deduct-list"></div>
           </div>
 
           <div class="form-row-2">
@@ -760,7 +768,7 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- 模組化 ES6 JavaScript 入口 -->
-  <script type="module" src="/static/js/main.js?v=28"></script>
+  <script type="module" src="/static/js/main.js?v=29"></script>
   <script type="module">
     // 靜態 HTML 中的 [data-icon] 佔位 → 內嵌 Lucide SVG
     import { icon } from "/static/js/icons.js";

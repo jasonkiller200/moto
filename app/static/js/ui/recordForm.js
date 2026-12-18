@@ -14,6 +14,8 @@ import { registerModal, openModal, closeModal } from "./focusManager.js";
 let stagedFiles = [];
 // 編輯模式下保留的既有照片檔名陣列
 let keptExistingPhotos = [];
+// 本次保養表單帶入且待扣減庫存的零件清單
+let stagedDeductions = [];
 
 let onRecordSavedCallback = null;
 let onSwitchVehicleCallback = null;
@@ -80,6 +82,7 @@ export function openRecordModal(record = null, prefillPart = null) {
   if (record) {
     state.editingRecord = record;
     discardStagedFiles();
+    stagedDeductions = [];
     keptExistingPhotos = [...(record.photo_names || [])];
     if (Array.isArray(record._offlinePhotos) && record._offlinePhotos.length) {
       stagedFiles = record._offlinePhotos
@@ -87,13 +90,17 @@ export function openRecordModal(record = null, prefillPart = null) {
         .map((ph) => new File([ph.blob], ph.name || "photo.jpg", { type: ph.type || "image/jpeg" }));
     }
     syncRecordFormForActiveVehicle(false);
+    renderPartDeductions();
   } else {
     state.editingRecord = null;
     discardStagedFiles();
+    stagedDeductions = [];
     keptExistingPhotos = [];
     syncRecordFormForActiveVehicle(true);
     if (prefillPart) {
       applyPartToRecordForm(prefillPart);
+    } else {
+      renderPartDeductions();
     }
   }
 
@@ -104,7 +111,9 @@ export function closeRecordModal() {
   closeModal(document.getElementById("record-modal"));
   state.editingRecord = null;
   discardStagedFiles();
+  stagedDeductions = [];
   keptExistingPhotos = [];
+  renderPartDeductions();
   if (onRecordSavedCallback) {
     onRecordSavedCallback(false);
   }
@@ -194,12 +203,69 @@ export function renderQuickPartsChips() {
     btn.className = "part-chip";
     const numText = part.part_number ? ` (${part.part_number})` : "";
     const priceText = part.reference_price > 0 ? ` $${part.reference_price}` : "";
-    btn.textContent = `+ ${part.name}${numText}${priceText}`;
-    btn.title = "點擊將此原廠零件帶入下方規格與金額";
+    const stockText = Number(part.stock_qty) > 0 ? ` · 庫存 ${part.stock_qty}` : "";
+    btn.textContent = `+ ${part.name}${numText}${priceText}${stockText}`;
+    btn.title = Number(part.stock_qty) > 0
+      ? "點擊帶入規格與金額，並於儲存時預設扣減 1 件庫存"
+      : "點擊將此原廠零件帶入下方規格與金額";
     btn.addEventListener("click", () => {
       applyPartToRecordForm(part);
     });
     chipsContainer.appendChild(btn);
+  });
+}
+
+function renderPartDeductions() {
+  const box = document.getElementById("part-deduct-box");
+  const list = document.getElementById("part-deduct-list");
+  if (!box || !list) return;
+
+  if (!stagedDeductions.length) {
+    box.classList.add("hidden");
+    list.innerHTML = "";
+    return;
+  }
+
+  box.classList.remove("hidden");
+  list.innerHTML = "";
+
+  stagedDeductions.forEach((item, idx) => {
+    const row = document.createElement("div");
+    row.className = `part-deduct-row ${item.checked ? "" : "unchecked"}`;
+    row.innerHTML = `
+      <label class="part-deduct-check">
+        <input type="checkbox" ${item.checked ? "checked" : ""} />
+        <span>${escapeHtml(item.name)}</span>
+        <span class="part-deduct-stock">（現有 ${item.stockQty} 件）</span>
+      </label>
+      <div class="part-deduct-controls">
+        <button type="button" class="btn btn-xs btn-outline btn-deduct-dec" ${!item.checked || item.qty <= 1 ? "disabled" : ""} title="減少扣減數量">−</button>
+        <span class="part-deduct-qty">−${item.qty}</span>
+        <button type="button" class="btn btn-xs btn-outline btn-deduct-inc" ${!item.checked || item.qty >= item.stockQty ? "disabled" : ""} title="增加扣減數量">＋</button>
+        <button type="button" class="btn btn-xs btn-ghost btn-deduct-del" title="移除此扣減項目">✕</button>
+      </div>
+    `;
+    row.querySelector('input[type="checkbox"]').addEventListener("change", (e) => {
+      item.checked = e.target.checked;
+      renderPartDeductions();
+    });
+    row.querySelector(".btn-deduct-dec").addEventListener("click", () => {
+      if (item.qty > 1) {
+        item.qty--;
+        renderPartDeductions();
+      }
+    });
+    row.querySelector(".btn-deduct-inc").addEventListener("click", () => {
+      if (item.qty < item.stockQty) {
+        item.qty++;
+        renderPartDeductions();
+      }
+    });
+    row.querySelector(".btn-deduct-del").addEventListener("click", () => {
+      stagedDeductions.splice(idx, 1);
+      renderPartDeductions();
+    });
+    list.appendChild(row);
   });
 }
 
@@ -279,7 +345,31 @@ export function applyPartToRecordForm(part) {
     costInput.value = (currentCost + Number(part.reference_price)).toFixed(1).replace(/\.0$/, "");
   }
 
-  showToast(`已帶入零件【${part.name}】至保養表單`, "success");
+  // 若該零件有庫存（> 0），加入「儲存時同步扣減庫存」清單（預設勾選扣 1 件，可調數量或取消）
+  const livePart = (state.parts || []).find((p) => String(p.id) === String(part.id)) || part;
+  const stockQty = Math.max(0, Number(livePart.stock_qty) || 0);
+  if (stockQty > 0) {
+    const existing = stagedDeductions.find((d) => String(d.partId) === String(livePart.id));
+    if (existing) {
+      existing.stockQty = stockQty;
+      existing.checked = true;
+      if (existing.qty < stockQty) existing.qty++;
+    } else {
+      stagedDeductions.push({
+        partId: livePart.id,
+        vehicleId: livePart.vehicle_id,
+        name: livePart.name,
+        stockQty,
+        reorderPoint: Number(livePart.reorder_point) || 0,
+        qty: 1,
+        checked: true,
+      });
+    }
+    renderPartDeductions();
+    showToast(`已帶入零件【${livePart.name}】（儲存時將同步扣減庫存）`, "success");
+  } else {
+    showToast(`已帶入零件【${livePart.name}】至保養表單`, "success");
+  }
 }
 
 export function syncRecordFormForActiveVehicle(resetValues = true, { skipIfOpen = false } = {}) {
@@ -325,7 +415,9 @@ export function syncRecordFormForActiveVehicle(resetValues = true, { skipIfOpen 
 function resetFormToVehicleDefaults(vehicle) {
   state.editingRecord = null;
   discardStagedFiles();
+  stagedDeductions = [];
   keptExistingPhotos = [];
+  renderPartDeductions();
 
   document.getElementById("record-form-title").innerHTML = icon("plus", 15) + " 新增保養紀錄";
   document.getElementById("edit-record-banner").classList.add("hidden");
@@ -371,7 +463,9 @@ export function cancelEditRecord(rerenderList = true) {
   closeModal(document.getElementById("record-modal"));
   state.editingRecord = null;
   discardStagedFiles();
+  stagedDeductions = [];
   keptExistingPhotos = [];
+  renderPartDeductions();
   if (rerenderList && onRecordSavedCallback) {
     onRecordSavedCallback(false);
   }
@@ -422,11 +516,34 @@ async function handleFormSubmit(e) {
       res = await api.createRecord(vehicleId, formData);
     }
 
-    showToast(res.message || "儲存成功！", "success");
+    // 若本次保養有勾選要扣減庫存的零件，自動呼叫 adjustPartStock（連線／離線皆支援）
+    const toDeduct = stagedDeductions.filter((d) => d.checked && d.qty > 0);
+    const deductedSummary = [];
+    for (const d of toDeduct) {
+      try {
+        const adjRes = await api.adjustPartStock(d.partId, -d.qty, {
+          vehicleId: d.vehicleId || vehicleId,
+          partName: d.name,
+        });
+        deductedSummary.push(`${d.name} −${d.qty}`);
+        const remaining = adjRes.part ? Number(adjRes.part.stock_qty) : Math.max(0, d.stockQty - d.qty);
+        if (d.reorderPoint > 0 && remaining <= d.reorderPoint && d.stockQty > d.reorderPoint) {
+          showToast(`「${d.name}」庫存已達補貨門檻（剩 ${remaining} 件）`, "error");
+        }
+      } catch (adjErr) {
+        showToast(`零件「${d.name}」扣庫存失敗：${adjErr.message || "未知錯誤"}`, "error");
+      }
+    }
+
+    const baseMsg = res.message || "儲存成功！";
+    const finalMsg = deductedSummary.length ? `${baseMsg}（已扣庫存：${deductedSummary.join("、")}）` : baseMsg;
+    showToast(finalMsg, "success");
     closeModal(document.getElementById("record-modal"));
     state.editingRecord = null;
     discardStagedFiles();
+    stagedDeductions = [];
     keptExistingPhotos = [];
+    renderPartDeductions();
 
     if (onRecordSavedCallback) {
       await onRecordSavedCallback(true);

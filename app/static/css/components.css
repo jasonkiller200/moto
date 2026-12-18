@@ -296,6 +296,79 @@
   transform: translateY(-1px);
 }
 
+.part-deduct-box {
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+
+.part-deduct-header {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #fbbf24;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.part-deduct-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.part-deduct-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(11, 15, 23, 0.75);
+  border: 1px solid var(--border-color);
+  font-size: 0.82rem;
+}
+
+.part-deduct-row.unchecked {
+  opacity: 0.55;
+}
+
+.part-deduct-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-width: 0;
+  flex: 1;
+  color: #f1f5f9;
+  font-weight: 600;
+}
+
+.part-deduct-stock {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  font-weight: 500;
+  font-family: var(--font-mono);
+}
+
+.part-deduct-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.part-deduct-qty {
+  min-width: 34px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: #fbbf24;
+}
+
 /* ==================== Upload Dropzone & Multi-Photo Grid ==================== */
 .upload-dropzone {
   display: flex;
